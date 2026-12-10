@@ -1,4 +1,4 @@
-import { db, buildWav, SR } from './db.js';
+import { db, buildWav, readPcm, SR } from './db.js';
 import { Recorder, wake, captureSnippet } from './recorder.js';
 import { importAudioFile } from './audio-import.js';
 import { transcribeMeeting, resetWorker } from './transcribe.js';
@@ -426,8 +426,8 @@ async function processMeeting() {
       await db.putMeeting(m);
     }
   } catch (e) {
-    console.error(e); m.lastError = e.message;
-    if (self.crossOriginIsolated) m.lastError += '. If this keeps happening, go to Settings on the home screen and set Speed to Single-core.';
+    console.error(e); m.lastError = job.stop ? null : e.message;
+    if (self.crossOriginIsolated && !job.stop) m.lastError += '. If this keeps happening, go to Settings on the home screen and set Speed to Single-core.';
     await db.putMeeting(m); resetWorker();
   }
   document.removeEventListener('visibilitychange', vis);
@@ -483,7 +483,23 @@ const actions = {
       ${has ? `<p class="small dim">How many people spoke? Re-runs speaker detection.</p><div class="pick">${[0, 1, 2, 3, 4, 5, 6].map((n) => `<button data-act="spkcount" data-n="${n}">${n || 'Auto'}</button>`).join('')}</div>
       <button class="wide" data-act="retranscribe">Transcribe again (uses current settings)</button>
       <button class="wide" data-act="copytranscript">Copy transcript</button>` : ''}
+      ${m.samples ? `<button class="wide" data-act="hear">Check audio: play 20 s as the app hears it</button>` : ''}
       <button class="wide danger" data-act="delete">Delete meeting</button>`);
+  },
+  // Diagnostic: plays the audio the transcription actually receives, from the current player position.
+  async hear() {
+    const m = S.m, t = audio.currentTime || 0;
+    audio.pause(); closeSheet();
+    const pcm = await readPcm(m, t * SR, (t + 20) * SR);
+    const dv = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+    const w = (o, str) => { for (let i = 0; i < str.length; i++) dv.setUint8(o + i, str.charCodeAt(i)); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, SR, true); dv.setUint32(28, SR * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, pcm.length * 2, true);
+    for (let i = 0; i < pcm.length; i++) dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+    const a = new Audio(URL.createObjectURL(new Blob([dv.buffer], { type: 'audio/wav' })));
+    a.onended = () => URL.revokeObjectURL(a.src);
+    toast(`Playing 20 s from ${fmtTime(t)} as the app hears it`, 4000);
+    await a.play();
   },
   spkcount(el) { redoSpeakers(+el.dataset.n); },
   async retranscribe() { if (!confirm('Discard the current transcript and transcribe again?')) return; closeSheet(); const m = S.m; m.segments = []; m.transcribedSamples = 0; m.speakers = {}; await save(); S.tab = 'record'; processMeeting(); },
@@ -503,7 +519,7 @@ const actions = {
     render(); processMeeting();
   },
   process: processMeeting,
-  stopjob() { if (S.job) { S.job.stop = true; toast('Pausing after the current chunk…'); } },
+  stopjob() { if (S.job) { S.job.stop = true; resetWorker('stopped'); toast('Paused. Tap Transcribe to continue from here.'); } },
 
   jump(el) { jump(+el.dataset.t); },
   segspk(el) {

@@ -32,9 +32,14 @@ export function call(msg, onEvent = () => {}, transfer = []) {
   });
 }
 
-export function resetWorker() { try { worker?.terminate(); } catch {} worker = null; waits.clear(); }
+export function resetWorker(reason = 'stopped') {
+  try { worker?.terminate(); } catch {}
+  worker = null;
+  for (const w of waits.values()) w.reject(new Error(reason));
+  waits.clear();
+}
 
-const WINDOW_S = 90;
+const WINDOW_S = 60;
 
 // Find a quiet spot near the end of the window so we do not cut words in half.
 function quietCut(pcm, searchS = 6) {
@@ -49,6 +54,62 @@ function quietCut(pcm, searchS = 6) {
   return Math.floor(best);
 }
 
+// Keep only the stretches with speech-like energy. Whisper invents text on silence and noise,
+// and skipping them is also faster. Returns the compacted audio plus a map back to real time.
+const FR = 480; // 30 ms
+export function speechOnly(pcm) {
+  const nf = Math.floor(pcm.length / FR);
+  if (nf < 10) return { audio: pcm, pieces: [{ c0: 0, o0: 0, len: pcm.length }], speech: pcm.length / SR };
+  const e = new Float32Array(nf);
+  for (let f = 0; f < nf; f++) { let s = 0; for (let i = f * FR; i < (f + 1) * FR; i++) s += pcm[i] * pcm[i]; e[f] = s / FR; }
+  const sorted = Float32Array.from(e).sort();
+  const floor = sorted[Math.floor(nf * 0.1)], top = sorted[Math.floor(nf * 0.95)];
+  if (top < 1e-7) return { audio: new Float32Array(0), pieces: [], speech: 0 }; // digital silence
+  let keep;
+  if (top < floor * 6) keep = new Uint8Array(nf).fill(1); // flat level: cannot tell speech from noise, keep it all
+  else {
+    const thr = Math.max(floor * 4, top * 0.02, 2e-8);
+    const sp = new Uint8Array(nf);
+    for (let f = 0; f < nf; f++) sp[f] = e[f] > thr ? 1 : 0;
+    keep = new Uint8Array(nf);
+    const PAD = 10; // 300 ms either side
+    for (let f = 0; f < nf; f++) if (sp[f]) for (let g = Math.max(0, f - PAD); g <= Math.min(nf - 1, f + PAD); g++) keep[g] = 1;
+    // only drop gaps longer than 1.5 s, so natural pauses stay
+    let f = 0;
+    while (f < nf) { if (keep[f]) { f++; continue; } let g = f; while (g < nf && !keep[g]) g++; if (g - f <= 50) for (let k = f; k < g; k++) keep[k] = 1; f = g; }
+  }
+  const pieces = []; let total = 0;
+  for (let f = 0; f < nf; ) { if (!keep[f]) { f++; continue; } let g = f; while (g < nf && keep[g]) g++; const len = (g === nf ? pcm.length : g * FR) - f * FR; pieces.push({ c0: total, o0: f * FR, len }); total += len; f = g; }
+  const audio = new Float32Array(total);
+  for (const p of pieces) audio.set(pcm.subarray(p.o0, p.o0 + p.len), p.c0);
+  // bring quiet recordings up to a level Whisper handles well
+  const mags = []; for (let i = 0; i < total; i += 16) mags.push(Math.abs(audio[i]));
+  mags.sort((a, b) => a - b);
+  const p995 = mags[Math.floor(mags.length * 0.995)] || 0;
+  if (p995 > 0 && p995 < 0.25) { const g = Math.min(20, 0.5 / p995); for (let i = 0; i < total; i++) audio[i] = Math.max(-1, Math.min(1, audio[i] * g)); }
+  return { audio, pieces, speech: total / SR };
+}
+function toReal(pieces, tc) {
+  const x = tc * SR;
+  for (const p of pieces) if (x < p.c0 + p.len) return (p.o0 + Math.max(0, x - p.c0)) / SR;
+  const l = pieces[pieces.length - 1]; return (l.o0 + l.len) / SR;
+}
+
+const key = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// The model sometimes loops, writing the same sentence over and over. Three in a row is never real speech.
+export function dropLoops(segs) {
+  const out = [];
+  for (let i = 0; i < segs.length; ) {
+    let j = i; const k = key(segs[i].text);
+    while (j < segs.length && key(segs[j].text) === k) j++;
+    const run = j - i;
+    if (run >= 3) { /* drop the whole run */ } else if (run === 2 && k.split(' ').length >= 3) out.push({ ...segs[i], end: segs[j - 1].end }); else for (let q = i; q < j; q++) out.push(segs[q]);
+    i = j;
+  }
+  // a single line that repeats one short phrase many times inside itself
+  return out.filter((s) => { const w = key(s.text).split(' '); if (w.length < 12) return true; return new Set(w).size / w.length > 0.3; });
+}
+
 export async function transcribeMeeting(m, settings, onStatus, shouldStop = () => false) {
   m.segments = m.segments || [];
   let pos = m.transcribedSamples || 0;
@@ -60,24 +121,38 @@ export async function transcribeMeeting(m, settings, onStatus, shouldStop = () =
     let pcm = await readPcm(m, pos, pos + WINDOW_S * SR);
     if (!last) pcm = pcm.subarray(0, quietCut(pcm));
     const n = pcm.length;
-    let peak = 0; for (let i = 0; i < n; i += 16) { const a = Math.abs(pcm[i]); if (a > peak) peak = a; }
-    if (peak < 0.004) { pos += n; m.transcribedSamples = pos; onStatus({ phase: 'transcribe', pct: pos / m.samples }); continue; }
-    const send = new Float32Array(pcm); // own buffer for transfer
-    const res = await call(
-      { cmd: 'transcribe', audio: send, model: settings.model, language: settings.language, preferGpu: settings.gpu !== false },
-      (ev) => {
-        if (ev.type === 'download') onStatus({ phase: 'download', pct: ev.loaded / ev.total });
-        if (ev.type === 'device') m.asrDevice = ev.device;
-        if (ev.type === 'stage' && ev.threads) m.asrThreads = ev.threads;
-      },
-      [send.buffer],
-    );
-    const off = pos / SR;
-    for (const s of res.segments) {
-      if (isJunk(s.text)) continue;
-      const end = Math.min(s.end, n / SR);
-      if (end - s.start < 0.05) continue;
-      m.segments.push({ id: m.segments.length ? m.segments[m.segments.length - 1].id + 1 : 1, start: off + s.start, end: off + end, text: s.text, spk: 0, slide: null });
+    const sp = speechOnly(pcm);
+    let segs = [];
+    if (sp.speech >= 0.4) {
+      const send = sp.audio.buffer === pcm.buffer ? new Float32Array(sp.audio) : sp.audio;
+      // watchdog: a window that takes far too long is abandoned instead of freezing the whole job
+      let timer = null, timedOut = false;
+      const limit = Math.max(120, sp.speech * 5) * 1000;
+      try {
+        const res = await call(
+          { cmd: 'transcribe', audio: send, model: settings.model, language: settings.language, preferGpu: settings.gpu !== false },
+          (ev) => {
+            if (ev.type === 'download') onStatus({ phase: 'download', pct: ev.loaded / ev.total });
+            if (ev.type === 'device') m.asrDevice = ev.device;
+            if (ev.type === 'stage' && ev.threads) m.asrThreads = ev.threads;
+            if (ev.type === 'stage' && ev.stage === 'transcribing' && !timer) timer = setTimeout(() => { timedOut = true; resetWorker('timeout'); }, limit);
+          },
+          [send.buffer],
+        );
+        segs = res.segments;
+      } catch (err) {
+        if (shouldStop()) return false;
+        if (!timedOut) throw err;
+        m.skipped = (m.skipped || 0) + 1; // give up on this window only
+      } finally { clearTimeout(timer); }
+    }
+    const lastKey = m.segments.length ? key(m.segments[m.segments.length - 1].text) : '';
+    for (const s of dropLoops(segs.filter((x) => !isJunk(x.text)))) {
+      const start = pos / SR + toReal(sp.pieces, s.start), end = Math.min(pos / SR + toReal(sp.pieces, s.end), (pos + n) / SR);
+      if (end - start < 0.05) continue;
+      const prev = m.segments[m.segments.length - 1];
+      if (prev && key(s.text) === key(prev.text) && (key(s.text) === lastKey || key(s.text).split(' ').length >= 4)) continue; // same line again across a window edge
+      m.segments.push({ id: prev ? prev.id + 1 : 1, start, end, text: s.text, spk: 0, slide: null });
     }
     pos += n;
     m.transcribedSamples = pos;

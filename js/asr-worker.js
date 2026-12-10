@@ -48,7 +48,8 @@ self.onmessage = async (e) => {
     if (cmd === 'transcribe') {
       const { audio, model, language, preferGpu } = e.data;
       const p = await loadAsr(id, model, preferGpu);
-      const opts = { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 };
+      // max_new_tokens and no_repeat_ngram_size stop the model from looping on audio it cannot understand
+      const opts = { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5, max_new_tokens: 224, no_repeat_ngram_size: 6 };
       if (!model.endsWith('.en')) { opts.task = 'transcribe'; if (language && language !== 'auto') opts.language = language; }
       post({ id, type: 'stage', stage: 'transcribing', threads: THREADS, gpu: asrGpu });
       const out = await p(audio, opts);
