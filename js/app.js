@@ -1,0 +1,513 @@
+import { db, buildWav, SR } from './db.js';
+import { Recorder, wake, importAudioFile } from './recorder.js';
+import { transcribeMeeting, resetWorker } from './transcribe.js';
+import { detectSpeakers } from './speakers.js';
+import { getSlides, hasDeck, importPdf, importPptx, linkSlides } from './slides.js';
+import { buildPrompt, parseReply, fmtTime, groupTasks, tasksAsText } from './tasks.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const app = $('#app');
+
+const MODELS = [
+  ['onnx-community/whisper-tiny', 'Fast (tiny, ~40 MB)'],
+  ['onnx-community/whisper-base', 'Balanced (base, ~80 MB)'],
+  ['onnx-community/whisper-small', 'Accurate (small, ~250 MB, slow)'],
+];
+const LANGS = [['auto', 'Auto-detect'], ['english', 'English'], ['italian', 'Italiano'], ['french', 'Français'], ['german', 'Deutsch'], ['spanish', 'Español']];
+const settings = Object.assign({ model: MODELS[1][0], language: 'auto', neural: false, gpu: true }, JSON.parse(localStorage.getItem('settings') || '{}'));
+const saveSettings = () => localStorage.setItem('settings', JSON.stringify(settings));
+
+const S = { view: 'home', m: null, tab: 'record', rec: null, job: null, curSlide: 0, list: [] };
+
+// ---- small UI helpers -------------------------------------------------------
+let toastT;
+function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), ms); }
+function sheet(html) { $('#sheet-body').innerHTML = html; $('#sheet').hidden = false; hydrate($('#sheet-body')); }
+function closeSheet() { $('#sheet').hidden = true; $('#sheet-body').innerHTML = ''; }
+$('#sheet-bg').onclick = closeSheet;
+
+const urls = new Map();
+async function blobUrl(key) {
+  if (urls.has(key)) return urls.get(key);
+  const b = await db.getBlob(key);
+  if (!b) return '';
+  const u = URL.createObjectURL(b); urls.set(key, u); return u;
+}
+function hydrate(root = app) { root.querySelectorAll('img[data-blob]').forEach(async (img) => { const u = await blobUrl(img.dataset.blob); if (u) img.src = u; img.removeAttribute('data-blob'); }); }
+const spkName = (m, i) => (m.speakers && m.speakers[i]) || 'Speaker ' + (i + 1);
+const save = () => db.putMeeting(S.m);
+
+// ---- audio player -------------------------------------------------------------
+const audio = $('#audio');
+const P = { id: null, url: null };
+let audioBusy = null;
+function ensureAudio(silent) {
+  if (!audioBusy) audioBusy = ensureAudio2(silent).finally(() => (audioBusy = null));
+  return audioBusy;
+}
+async function ensureAudio2(silent) {
+  const m = S.m;
+  if (!m || !m.samples || (P.id === m.id && P.url)) return;
+  if (P.url) URL.revokeObjectURL(P.url);
+  if (!silent) toast('Preparing audio…');
+  P.url = URL.createObjectURL(await buildWav(m)); P.id = m.id;
+  audio.src = P.url;
+  await new Promise((res) => { audio.onloadedmetadata = res; audio.onerror = res; setTimeout(res, 4000); });
+  $('#seek').max = m.duration;
+}
+async function jump(t) {
+  if (!S.m || !S.m.samples || S.rec) return;
+  // play() must start inside the tap on iOS, so kick it off before any long await when possible
+  if (P.id !== S.m.id) await ensureAudio();
+  if (!S.m) return;
+  audio.currentTime = Math.max(0, t);
+  try { await audio.play(); } catch { toast('Tap ▶ to play'); }
+}
+function unloadAudio() { audio.pause(); audio.removeAttribute('src'); audio.load(); if (P.url) URL.revokeObjectURL(P.url); P.url = null; P.id = null; }
+$('#pp').onclick = async () => { await ensureAudio(); audio.paused ? audio.play() : audio.pause(); };
+$('#back10').onclick = () => { audio.currentTime = Math.max(0, audio.currentTime - 10); };
+$('#rate').onclick = (e) => { const r = [1, 1.5, 2, 0.75]; const n = r[(r.indexOf(audio.playbackRate) + 1) % r.length]; audio.playbackRate = n; e.target.textContent = n + '×'; };
+$('#seek').oninput = async (e) => { await ensureAudio(); audio.currentTime = +e.target.value; };
+audio.onplay = audio.onpause = () => ($('#pp').textContent = audio.paused ? '▶' : '❚❚');
+audio.ontimeupdate = () => {
+  $('#seek').value = audio.currentTime; $('#ptime').textContent = fmtTime(audio.currentTime);
+  if (S.view === 'meeting' && S.tab === 'transcript') markNow();
+};
+let nowId = null;
+function markNow() {
+  const t = audio.currentTime, segs = S.m.segments || [];
+  let cur = null; for (const s of segs) { if (s.start <= t + 0.05) cur = s; else break; }
+  if (!cur || cur.id === nowId) return;
+  nowId = cur.id;
+  app.querySelectorAll('.seg.now').forEach((e) => e.classList.remove('now'));
+  const el = $(`.seg[data-id="${cur.id}"]`);
+  if (el) { el.classList.add('now'); if (!audio.paused) el.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+}
+
+// ---- rendering ----------------------------------------------------------------
+function render() {
+  $('#playerbar').hidden = !(S.view === 'meeting' && S.m && S.m.samples > 0 && !S.rec);
+  if (S.view === 'home') return renderHome();
+  renderMeeting();
+}
+
+async function renderHome() {
+  S.list = await db.listMeetings();
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  let usage = '';
+  try { const e = await navigator.storage.estimate(); usage = `${(e.usage / 1e6).toFixed(0)} MB used on this phone`; } catch {}
+  app.innerHTML = `<div class="page">
+    <h1>Meetings</h1>
+    ${standalone ? '' : `<div class="warn">Install for best results: tap <b>Share</b> then <b>Add to Home Screen</b>, and open the app from its icon.</div>`}
+    <button class="primary wide" data-act="new">＋ New meeting</button>
+    ${S.list.map((m) => `<button class="meeting" data-act="open" data-id="${m.id}"><b>${esc(m.title)}</b>
+      <span class="dim small">${new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} · ${m.duration ? fmtTime(m.duration) : 'not recorded'}${m.tasks?.length ? ` · ${m.tasks.filter((t) => !t.done).length} open tasks` : m.segments?.length ? ' · transcribed' : ''}</span></button>`).join('') || '<p class="dim center">No meetings yet.</p>'}
+    <h2>Settings</h2>
+    <div class="card">
+      <p class="small dim">Transcription quality</p>
+      <select data-set="model">${MODELS.map(([v, l]) => `<option value="${v}" ${settings.model === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <p class="small dim">Meeting language</p>
+      <select data-set="language">${LANGS.map(([v, l]) => `<option value="${v}" ${settings.language === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <p class="small dim">Speaker detection</p>
+      <select data-set="neural"><option value="0" ${settings.neural ? '' : 'selected'}>Basic (instant, no download)</option><option value="1" ${settings.neural ? 'selected' : ''}>Better (voice model, ~100 MB download)</option></select>
+      <p class="small dim">Processor</p>
+      <select data-set="gpu"><option value="1" ${settings.gpu ? 'selected' : ''}>Automatic (graphics chip when available, faster)</option><option value="0" ${settings.gpu ? '' : 'selected'}>Compatibility (slower, use if transcription fails)</option></select>
+      <p class="small dim">Everything is processed and stored on this phone. Models are downloaded once, then work offline. ${usage}</p>
+    </div></div>`;
+}
+
+function renderMeeting() {
+  const m = S.m;
+  const nT = (m.tasks || []).filter((t) => !t.done).length;
+  const tabs = [['record', 'Record'], ['transcript', 'Transcript'], ['slides', 'Slides'], ['tasks', 'Tasks' + (nT ? `<span class="badge">${nT}</span>` : '')]];
+  const body = { record: tabRecord, transcript: tabTranscript, slides: tabSlides, tasks: tabTasks }[S.tab]();
+  app.innerHTML = `<div class="page"><div class="top">
+      <div class="row"><button class="ghost" data-act="home" ${S.rec ? 'disabled' : ''}>‹ Back</button><h1 class="grow" data-act="rename">${esc(m.title)}</h1><button class="ghost" data-act="menu">•••</button></div>
+      <div class="tabs">${tabs.map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
+    </div>${body}</div>`;
+  hydrate();
+  nowId = null;
+  if (S.tab === 'transcript' && P.id === m.id) markNow();
+}
+
+function jobHtml() {
+  const j = S.job; if (!j) return '';
+  const label = { download: 'Downloading speech model (first time only)', transcribe: 'Transcribing on your phone', speakers: 'Detecting speakers', link: 'Linking slides' }[j.phase] || 'Working';
+  return `<div class="card" id="job"><b>${label}…</b><progress value="${j.pct || 0}" max="1"></progress>
+    <p class="small dim">${j.phase === 'transcribe' && j.eta ? `About ${fmtTime(j.eta)} left (${j.rate.toFixed(1)}× real time). ` : ''}Keep the app open and the screen on.</p>
+    <button class="wide" data-act="stopjob">Pause</button></div>`;
+}
+
+function snapsHtml(m) {
+  const ph = (m.marks || []).filter((k) => k.img);
+  if (!ph.length) return '';
+  return `<div class="snaps">${ph.map((k) => `<div class="snap" data-act="viewsnap" data-t="${k.t}"><img data-blob="${k.img}" alt=""><span>${fmtTime(k.t)}</span></div>`).join('')}</div>`;
+}
+
+function tabRecord() {
+  const m = S.m, deck = hasDeck(m);
+  if (S.rec) {
+    return `<div class="timer" id="timer">${fmtTime(S.rec.seconds)}</div>
+      <div class="meter"><i id="meter"></i></div>
+      <div id="recwarn"></div>
+      <div class="recgrid">
+        <button class="big" data-act="snap">📷 Snap slide</button>
+        ${deck ? `<div class="card" style="grid-column:1/-1;margin:0"><p class="small dim center">Slide on screen (optional)</p>
+          <div class="stepper"><button data-act="slide-">−</button><b id="cur">${S.curSlide ? 'Slide ' + S.curSlide : 'Not set'}</b><button data-act="slide+">+</button></div></div>` : ''}
+      </div>
+      <div id="snaps">${snapsHtml(m)}</div>
+      <button class="danger wide" data-act="stop">■ Stop recording</button>
+      <p class="small dim center">${wake.supported ? 'The screen stays on while recording.' : 'Set Auto-Lock to Never: this iPhone cannot keep the screen on automatically.'} Do not lock the phone or switch apps: iOS stops the microphone.</p>`;
+  }
+  if (!m.samples) {
+    return `<button class="recbtn" data-act="rec">REC</button>
+      <p class="center dim">Tap to start recording.</p>
+      <div class="card"><b>Slides</b><p class="small dim">${deck ? `${esc(m.deckName)} · ${m.slides.length} slides loaded.` : 'Optional: load the deck now (PDF works best, PPTX is text only). You can also just snap photos of the screen during the meeting, or add the deck later.'}</p>
+        <button class="wide" data-act="deck">${deck ? 'Replace deck' : 'Import deck (PDF / PPTX)'}</button></div>
+      <button class="ghost wide" data-act="audiofile">Use an existing audio file instead</button>
+      <button class="ghost wide" data-act="sample">Try it with an 11-second sample</button>`;
+  }
+  const done = m.transcribedSamples >= m.samples;
+  const started = (m.transcribedSamples || 0) > 0;
+  return `<div class="card"><b>Recording saved</b><p class="dim small">${fmtTime(m.duration)} of audio · ${(m.marks || []).filter((k) => k.img).length} slide photos${deck ? ` · deck with ${m.slides.length} slides` : ''}</p>${snapsHtml(m)}</div>
+    ${S.job ? jobHtml() : done
+      ? `<div class="card"><b>Transcript ready</b><p class="dim small">${m.segments.length} lines · ${Object.keys(m.speakers || {}).length || 1} speakers detected${m.asrDevice ? ` · ran on ${m.asrDevice === 'webgpu' ? 'GPU' : 'CPU'}` : ''}</p>
+          <button class="primary wide" data-act="tab" data-tab="tasks">Get the to-do list</button></div>`
+      : `<button class="primary wide" data-act="process">${started ? `Resume transcription (${Math.round((m.transcribedSamples / m.samples) * 100)}% done)` : 'Transcribe now'}</button>
+         <p class="small dim center">Runs on the phone, no internet needed after the first model download. Plug in for long meetings.</p>`}
+    ${m.lastError ? `<div class="warn">Last attempt failed: ${esc(m.lastError)}</div>` : ''}
+    ${!deck ? `<button class="wide" data-act="deck">Import deck (PDF / PPTX)</button>` : ''}`;
+}
+
+function slideChip(s) { return `<button class="chip sl ${s.slide ? '' : 'none'}" data-act="segslide" data-id="${s.id}">${s.slide ? 'Slide ' + s.slide : '+ slide'}</button>`; }
+
+function tabTranscript() {
+  const m = S.m, segs = m.segments || [];
+  if (!segs.length) return `<p class="dim center" style="margin-top:40px">${m.samples ? 'Not transcribed yet. Go to Record and tap Transcribe.' : 'Record the meeting first.'}</p>${S.job ? jobHtml() : ''}`;
+  return `${S.job ? jobHtml() : ''}<p class="small dim">Tap a line to play from there. Tap a name to rename or fix the speaker. Tap the slide tag to correct it.</p>` +
+    segs.map((s) => `<div class="seg" data-id="${s.id}"><div class="meta">
+      <button class="chip t" data-act="jump" data-t="${s.start}">▶ ${fmtTime(s.start)}</button>
+      <button class="chip s${s.spk % 6}" data-act="segspk" data-id="${s.id}">${esc(spkName(m, s.spk))}</button>${slideChip(s)}</div>
+      <div data-act="jump" data-t="${s.start}">${esc(s.text)}</div></div>`).join('');
+}
+
+function slideThumb(s, cls = '') {
+  return s && s.img ? `<img class="${cls}" data-blob="${s.img}" alt="">` : `<div class="ph ${cls}">${s ? esc((s.text || '').slice(0, 160)) : ''}</div>`;
+}
+
+function tabSlides() {
+  const m = S.m, slides = getSlides(m), deck = hasDeck(m);
+  const photos = (m.marks || []).filter((k) => k.img);
+  const nTasks = (n) => (m.tasks || []).filter((t) => t.slide === n).length;
+  let h = `<button class="wide" data-act="deck">${deck ? 'Replace deck' : 'Import deck (PDF / PPTX)'}</button>`;
+  if (deck) h += `<p class="small dim">${esc(m.deckName)} · ${slides.length} slides${slides[0].source === 'pptx' ? ' · PowerPoint files show text only; export to PDF to see the slides' : ''}</p>`;
+  if (!slides.length) return h + `<p class="dim center" style="margin-top:30px">No slides yet. Import the deck, or snap photos of the screen while recording.</p>`;
+  if (deck && photos.length) {
+    h += `<h2>Photos from the meeting</h2><p class="small dim">Tap a photo to say which slide it shows. That anchors the transcript to the right slide.</p><div class="snaps">${photos.map((k) => `<div class="snap" data-act="viewsnap" data-t="${k.t}"><img data-blob="${k.img}" alt=""><span>${fmtTime(k.t)} · ${k.slide ? 'S' + k.slide : '?'}</span></div>`).join('')}</div><h2>Deck</h2>`;
+  }
+  h += `<div class="slidegrid">${slides.map((s) => {
+    const first = deck ? m.slideFirst?.[s.n] : s.t;
+    const nt = nTasks(s.n);
+    return `<button class="slide" data-act="viewslide" data-n="${s.n}">${slideThumb(s)}<div class="cap"><b>${s.n}. ${esc(s.title)}</b><span class="dim">${first !== undefined ? '▶ ' + fmtTime(first) : 'not discussed'}${nt ? ` · ${nt} task${nt > 1 ? 's' : ''}` : ''}</span></div></button>`;
+  }).join('')}</div>`;
+  return h;
+}
+
+function tabTasks() {
+  const m = S.m;
+  if (!(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Transcribe the meeting first, then come back here.</p>`;
+  const has = (m.tasks || []).length > 0;
+  const stepsHtml = `<div class="steps">
+    <div class="card"><b> Copy the meeting for Claude</b><p class="small dim">Copies the transcript, speakers and slide list with instructions.</p><button class="primary wide" data-act="copyprompt">Copy prompt</button></div>
+    <div class="card"><b> Paste it into Claude</b><p class="small dim">Open a new chat, paste, send. Then copy Claude's whole reply.</p><a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="wide">Open Claude</button></a></div>
+    <div class="card"><b> Paste Claude's reply here</b><textarea id="reply" placeholder="Paste Claude's reply"></textarea>
+      <div class="row"><button data-act="pastereply">Paste</button><button class="primary grow" data-act="parsereply">Create to-do list</button></div></div></div>`;
+  if (!has) return stepsHtml;
+  const slides = getSlides(m);
+  const open = m.tasks.filter((t) => !t.done).length;
+  return `<p class="small dim">${open} open of ${m.tasks.length}. Tap the time to hear the moment it was said.</p>` + groupTasks(m).map((g) => {
+    const s = slides.find((x) => x.n === g.slide);
+    return `<div class="tgroup"><div class="thead" ${g.slide ? `data-act="viewslide" data-n="${g.slide}"` : ''}>${g.slide ? (s && s.img ? `<img data-blob="${s.img}" alt="">` : `<div class="ph">${g.slide}</div>`) : ''}
+      <div><b>${g.slide ? 'Slide ' + g.slide : 'General'}</b><div class="small dim">${s && s.source !== 'photo' ? esc(s.title) : ''}</div></div></div>
+      ${g.tasks.map((t) => `<div class="task ${t.done ? 'done' : ''}"><input type="checkbox" data-act="toggle" data-id="${t.id}" ${t.done ? 'checked' : ''}>
+        <div class="grow"><div class="tx">${esc(t.text)}</div>${t.owner || t.by ? `<div class="small dim">${t.owner ? 'Owner: ' + esc(t.owner) : ''}${t.owner && t.by ? ' · ' : ''}${t.by ? 'Asked by ' + esc(t.by) : ''}</div>` : ''}${t.quote ? `<div class="q">“${esc(t.quote)}”</div>` : ''}</div>
+        ${t.t !== null ? `<button class="jump" data-act="jump" data-t="${Math.max(0, t.t - 3)}">▶ ${fmtTime(t.t)}</button>` : ''}</div>`).join('')}</div>`;
+  }).join('') + `<button class="wide" data-act="copytasks">Copy to-do list as text</button>
+    <details><summary class="dim small" style="padding:10px 0">Redo the to-do list</summary>${stepsHtml}</details>`;
+}
+
+// ---- recording ----------------------------------------------------------------
+function tick() {
+  if (!S.rec || S.tab !== 'record') return;
+  const t = $('#timer'), mt = $('#meter'), w = $('#recwarn');
+  if (t) t.textContent = fmtTime(S.rec.seconds);
+  if (mt) mt.style.width = Math.min(100, S.rec.level * 160) + '%';
+  if (w) {
+    const msg = S.rec.interrupted ? '<div class="warn">Recording is paused by iOS (call, lock or app switch). Tap anywhere to resume.</div>' : '';
+    if (w.innerHTML !== msg) w.innerHTML = msg;
+  }
+}
+
+async function startRec() {
+  const m = S.m;
+  m.chunkOffsets = m.chunkOffsets || []; m.samples = m.samples || 0; m.marks = m.marks || [];
+  const rec = new Recorder(m, tick);
+  try { await rec.start(); } catch (e) { toast('Microphone not available: ' + e.message, 5000); return; }
+  S.rec = rec; S.curSlide = 0; S.tickT = setInterval(tick, 1000); m.status = 'recording'; await save();
+  try { navigator.storage.persist?.(); } catch {}
+  render();
+}
+
+async function stopRec() {
+  if (!confirm('Stop recording?')) return;
+  closeCamera();
+  await S.rec.stop(); S.rec = null;
+  S.m.status = 'recorded'; await save();
+  clearInterval(S.tickT);
+  render(); ensureAudio(true);
+  if (S.m.samples > SR) processMeeting();
+}
+
+// camera for slide photos (kept inside the app so the recording continues)
+const cam = { stream: null, n: 0 };
+async function openCamera() {
+  try {
+    cam.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+  } catch (e) { $('#file-photo').click(); return; } // fall back to the system camera
+  const v = $('#camv'); v.srcObject = cam.stream; $('#camera').hidden = false; cam.n = 0; $('#camcount').textContent = '';
+  try { await v.play(); } catch {}
+  // some iOS versions suspend the audio graph when the camera starts
+  try { if (S.rec && S.rec.ctx.state !== 'running') await S.rec.ctx.resume(); } catch {}
+}
+function closeCamera() {
+  cam.stream?.getTracks().forEach((t) => t.stop()); cam.stream = null; $('#camv').srcObject = null; $('#camera').hidden = true;
+  if (S.rec && S.tab === 'record') { const el = $('#snaps'); if (el) { el.innerHTML = snapsHtml(S.m); hydrate(el); } }
+}
+async function addPhoto(blob, t) {
+  const m = S.m; m.marks = m.marks || [];
+  const key = `${m.id}/snap/${Date.now()}`;
+  await db.putBlob(key, blob);
+  m.marks.push({ t, img: key, slide: hasDeck(m) && S.curSlide ? S.curSlide : null });
+  m.marks.sort((a, b) => a.t - b.t);
+  await save();
+}
+$('#camshot').onclick = async () => {
+  const v = $('#camv'); if (!v.videoWidth) return;
+  const t = S.rec ? S.rec.seconds : 0;
+  const sc = Math.min(1, 1600 / Math.max(v.videoWidth, v.videoHeight));
+  const c = document.createElement('canvas'); c.width = v.videoWidth * sc; c.height = v.videoHeight * sc;
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  const f = $('#camflash'); f.style.opacity = 0.8; setTimeout(() => (f.style.opacity = 0), 80);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8));
+  await addPhoto(blob, t);
+  cam.n++; $('#camcount').textContent = cam.n + ' saved';
+  if (navigator.vibrate) navigator.vibrate(20);
+};
+$('#camclose').onclick = closeCamera;
+$('#file-photo').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const t = S.rec ? S.rec.seconds : 0;
+  // downscale large camera photos
+  const img = await createImageBitmap(f).catch(() => null);
+  let blob = f;
+  if (img) { const sc = Math.min(1, 1600 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = img.width * sc; c.height = img.height * sc; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8)); }
+  await addPhoto(blob, t); toast('Photo saved at ' + fmtTime(t));
+  try { if (S.rec && S.rec.ctx.state !== 'running') await S.rec.ctx.resume(); } catch {}
+  render();
+};
+
+// ---- processing ---------------------------------------------------------------
+async function processMeeting() {
+  const m = S.m; if (S.job) return;
+  const job = (S.job = { phase: 'download', pct: 0, stop: false, id: m.id });
+  m.lastError = null;
+  const upd = (st) => { Object.assign(job, st); if (S.m === m) { const el = $('#job'); if (el) { el.outerHTML = jobHtml(); } } };
+  render();
+  await wake.on();
+  const vis = () => { if (document.visibilityState === 'visible' && S.job) wake.on(); };
+  document.addEventListener('visibilitychange', vis);
+  try {
+    const ok = await transcribeMeeting(m, settings, upd, () => job.stop);
+    if (ok) {
+      upd({ phase: 'speakers', pct: 0 });
+      await detectSpeakers(m, { count: m.speakerCount || 0, neural: settings.neural }, upd);
+      upd({ phase: 'link', pct: 1 });
+      linkSlides(m);
+      m.status = 'ready';
+      await db.putMeeting(m);
+    }
+  } catch (e) {
+    console.error(e); m.lastError = e.message; await db.putMeeting(m); resetWorker();
+  }
+  document.removeEventListener('visibilitychange', vis);
+  S.job = null; await wake.off();
+  if (S.m === m) render();
+}
+
+async function redoSpeakers(count) {
+  const m = S.m; m.speakerCount = count; closeSheet(); toast('Detecting speakers…', 60000);
+  m.segments.forEach((s) => delete s.spkManual);
+  const keepNames = m.speakers; m.speakers = {};
+  const n = await detectSpeakers(m, { count, neural: settings.neural });
+  for (let i = 0; i < n; i++) if (keepNames[i] && !/^Speaker \d+$/.test(keepNames[i])) m.speakers[i] = keepNames[i];
+  await save(); toast(`${n} speaker${n > 1 ? 's' : ''} found`); render();
+}
+
+// ---- actions ------------------------------------------------------------------
+const actions = {
+  async new() {
+    const m = { id: 'm' + Date.now().toString(36), title: 'Meeting ' + new Date().toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ' + new Date().toLocaleTimeString([], { timeStyle: 'short' }), createdAt: Date.now(), samples: 0, chunkOffsets: [], duration: 0, segments: [], speakers: {}, slides: [], marks: [], tasks: [], status: 'new' };
+    await db.putMeeting(m); S.m = m; S.view = 'meeting'; S.tab = 'record'; render();
+  },
+  async open(el) {
+    S.m = await db.getMeeting(el.dataset.id); S.view = 'meeting';
+    S.tab = S.m.tasks?.length ? 'tasks' : S.m.segments?.length ? 'transcript' : 'record';
+    if (S.job && S.job.id !== S.m.id) { /* a job for another meeting keeps running */ }
+    render(); window.scrollTo(0, 0);
+    if (S.m.samples) ensureAudio(true);
+  },
+  home() { if (S.rec) return; unloadAudio(); S.view = 'home'; S.m = null; render(); },
+  tab(el) { S.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
+  rename() {
+    sheet(`<h2>Meeting name</h2><input type="text" id="nm" value="${esc(S.m.title)}"><button class="primary wide" data-act="rename2">Save</button>`);
+  },
+  async rename2() { const v = $('#nm').value.trim(); if (v) { S.m.title = v; await save(); } closeSheet(); render(); },
+  menu() {
+    const m = S.m, has = (m.segments || []).length > 0;
+    sheet(`<h2>${esc(m.title)}</h2>
+      ${has ? `<p class="small dim">How many people spoke? Re-runs speaker detection.</p><div class="pick">${[0, 1, 2, 3, 4, 5, 6].map((n) => `<button data-act="spkcount" data-n="${n}">${n || 'Auto'}</button>`).join('')}</div>
+      <button class="wide" data-act="retranscribe">Transcribe again (uses current settings)</button>
+      <button class="wide" data-act="copytranscript">Copy transcript</button>` : ''}
+      <button class="wide danger" data-act="delete">Delete meeting</button>`);
+  },
+  spkcount(el) { redoSpeakers(+el.dataset.n); },
+  async retranscribe() { if (!confirm('Discard the current transcript and transcribe again?')) return; closeSheet(); const m = S.m; m.segments = []; m.transcribedSamples = 0; m.speakers = {}; await save(); S.tab = 'record'; processMeeting(); },
+  async copytranscript() { await copy((S.m.segments || []).map((s) => `[${fmtTime(s.start)}] ${spkName(S.m, s.spk)}: ${s.text}`).join('\n')); closeSheet(); },
+  async delete() { if (!confirm('Delete this meeting, its recording and its tasks?')) return; if (S.job && S.job.id === S.m.id) S.job.stop = true; closeSheet(); unloadAudio(); await db.deleteMeeting(S.m.id); S.m = null; S.view = 'home'; render(); },
+
+  rec: startRec, stop: stopRec,
+  snap: openCamera,
+  'slide+'() { stepSlide(1); }, 'slide-'() { stepSlide(-1); },
+  deck() { $('#file-deck').click(); },
+  audiofile() { $('#file-audio').click(); },
+  async sample() {
+    toast('Downloading sample…', 30000);
+    const r = await fetch('https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/main/jfk.wav');
+    if (!r.ok) throw new Error('sample download failed');
+    await importAudioFile(S.m, new File([await r.blob()], 'sample.wav'), (t) => toast(t, 60000));
+    render(); processMeeting();
+  },
+  process: processMeeting,
+  stopjob() { if (S.job) { S.job.stop = true; toast('Pausing after the current chunk…'); } },
+
+  jump(el) { jump(+el.dataset.t); },
+  segspk(el) {
+    const m = S.m, s = m.segments.find((x) => x.id == el.dataset.id);
+    const ids = Object.keys(m.speakers || { 0: 1 }).map(Number);
+    sheet(`<h2>Rename ${esc(spkName(m, s.spk))}</h2><div class="row"><input type="text" id="spkname" value="${esc(spkName(m, s.spk))}"><button class="primary" data-act="spkrename" data-spk="${s.spk}">Save</button></div>
+      <h2>Or: this line was someone else</h2>${ids.filter((i) => i !== s.spk).map((i) => `<button class="wide" data-act="spkset" data-id="${s.id}" data-spk="${i}">${esc(spkName(m, i))}</button>`).join('')}
+      <button class="wide" data-act="spkset" data-id="${s.id}" data-spk="new">New speaker</button>`);
+    const inp = $('#spkname'); inp.focus(); inp.select();
+  },
+  async spkrename(el) { const v = $('#spkname').value.trim(); if (v) { S.m.speakers = S.m.speakers || {}; S.m.speakers[el.dataset.spk] = v; await save(); } closeSheet(); render(); },
+  async spkset(el) {
+    const m = S.m, s = m.segments.find((x) => x.id == el.dataset.id);
+    let spk = el.dataset.spk;
+    if (spk === 'new') { spk = Math.max(-1, ...Object.keys(m.speakers || {}).map(Number)) + 1; m.speakers[spk] = 'Speaker ' + (spk + 1); }
+    s.spk = +spk; s.spkManual = true; await save(); closeSheet(); render();
+  },
+  segslide(el) {
+    const slides = getSlides(S.m);
+    if (!slides.length) return toast('Import the deck or snap slide photos first');
+    sheet(`<h2>Which slide is this line about?</h2><div class="pick">${slides.map((s) => `<button data-act="segslide2" data-id="${el.dataset.id}" data-n="${s.n}">${s.n}</button>`).join('')}</div>
+      <p class="small dim">The following lines follow along until the next slide change.</p>`);
+  },
+  async segslide2(el) { const s = S.m.segments.find((x) => x.id == el.dataset.id); s.slide = +el.dataset.n; s.slideManual = true; linkSlides(S.m); await save(); closeSheet(); render(); },
+
+  viewslide(el) {
+    const m = S.m, n = +el.dataset.n, s = getSlides(m).find((x) => x.n === n);
+    const first = hasDeck(m) ? m.slideFirst?.[n] : s?.t;
+    const ts = (m.tasks || []).filter((t) => t.slide === n);
+    sheet(`<h2>Slide ${n}${s && s.source !== 'photo' ? ': ' + esc(s.title) : ''}</h2>${s ? (s.img ? `<img class="full" data-blob="${s.img}" alt="">` : `<div class="card small" style="white-space:pre-line">${esc(s.text)}</div>`) : '<p class="dim">No image for this slide.</p>'}
+      ${first !== undefined ? `<button class="primary wide" data-act="jumpclose" data-t="${first}">▶ Play from ${fmtTime(first)}</button>` : ''}
+      ${ts.map((t) => `<div class="task"><div class="grow">${esc(t.text)}</div>${t.t !== null ? `<button class="jump" data-act="jumpclose" data-t="${Math.max(0, t.t - 3)}">▶ ${fmtTime(t.t)}</button>` : ''}</div>`).join('')}`);
+  },
+  jumpclose(el) { closeSheet(); jump(+el.dataset.t); },
+  viewsnap(el) {
+    const m = S.m, k = m.marks.find((x) => x.img && x.t == el.dataset.t); if (!k) return;
+    sheet(`<h2>Photo at ${fmtTime(k.t)}</h2><img class="full" data-blob="${k.img}" alt="">
+      ${S.rec ? '' : `<button class="primary wide" data-act="jumpclose" data-t="${k.t}">▶ Play from here</button>`}
+      ${hasDeck(m) ? `<p class="small dim">Which slide of the deck is this?</p><div class="pick">${m.slides.map((s) => `<button class="${k.slide === s.n ? 'primary' : ''}" data-act="snapslide" data-t="${k.t}" data-n="${s.n}">${s.n}</button>`).join('')}</div>` : ''}
+      <button class="wide danger" data-act="snapdel" data-t="${k.t}">Delete photo</button>`);
+  },
+  async snapslide(el) { const k = S.m.marks.find((x) => x.img && x.t == el.dataset.t); k.slide = +el.dataset.n; linkSlides(S.m); await save(); closeSheet(); render(); },
+  async snapdel(el) { S.m.marks = S.m.marks.filter((x) => !(x.img && x.t == el.dataset.t)); linkSlides(S.m); await save(); closeSheet(); render(); },
+
+  async copyprompt() { linkSlides(S.m); await copy(buildPrompt(S.m)); },
+  async pastereply() { try { $('#reply').value = await navigator.clipboard.readText(); } catch { toast('Long-press in the box and choose Paste'); } },
+  async parsereply() {
+    const txt = $('#reply').value.trim(); if (!txt) return toast('Paste Claude\'s reply first');
+    const prev = S.m.tasks || []; S.m.tasks = [];
+    const tasks = parseReply(txt, S.m);
+    if (!tasks.length) { S.m.tasks = prev; return toast('Could not find tasks in that text. Copy Claude\'s whole reply and try again.', 4500); }
+    if (prev.length && !confirm(`Replace the current ${prev.length} tasks with ${tasks.length} new ones?`)) { S.m.tasks = prev; return; }
+    S.m.tasks = tasks; await save(); toast(tasks.length + ' tasks created'); render(); window.scrollTo(0, 0);
+  },
+  async toggle(el) { const t = S.m.tasks.find((x) => x.id == el.dataset.id); t.done = el.checked; await save(); el.closest('.task').classList.toggle('done', t.done); },
+  async copytasks() { await copy(tasksAsText(S.m)); },
+};
+
+function stepSlide(d) {
+  const m = S.m, n = Math.max(1, Math.min(m.slides.length, (S.curSlide || 0) + d));
+  if (n === S.curSlide) return;
+  S.curSlide = n;
+  m.marks.push({ t: S.rec.seconds, slide: n }); save();
+  const el = $('#cur'); if (el) el.textContent = 'Slide ' + n;
+}
+
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast('Copied'); }
+  catch {
+    const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy'); ta.remove(); toast(ok ? 'Copied' : 'Copy failed');
+  }
+}
+
+document.addEventListener('click', (e) => {
+  if (S.rec?.interrupted) S.rec.ctx.resume().catch(() => {});
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const fn = actions[el.dataset.act]; if (!fn) return;
+  if (el.tagName !== 'INPUT') e.preventDefault();
+  Promise.resolve(fn(el)).catch((err) => { console.error(err); toast('Error: ' + err.message, 4000); });
+});
+document.addEventListener('change', (e) => {
+  const k = e.target.dataset?.set; if (!k) return;
+  settings[k] = k === 'neural' || k === 'gpu' ? e.target.value === '1' : e.target.value; saveSettings();
+});
+
+$('#file-deck').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const m = S.m;
+  try {
+    if (/\.pptx$/i.test(f.name) || /presentationml/.test(f.type)) { toast('Reading PowerPoint…', 60000); await importPptx(m, f); }
+    else if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') { await importPdf(m, f, (p) => toast(`Importing slides… ${Math.round(p * 100)}%`, 60000)); }
+    else return toast('Please choose a PDF or PPTX file');
+    if ((m.segments || []).length) linkSlides(m);
+    await db.putMeeting(m);
+    toast(`${m.slides.length} slides imported`);
+  } catch (err) { console.error(err); toast('Could not read that file: ' + err.message, 5000); }
+  if (S.m === m) render();
+};
+$('#file-audio').onchange = async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const m = S.m;
+  try { await importAudioFile(m, f, (s) => toast(s, 120000)); toast('Audio imported'); render(); processMeeting(); }
+  catch (err) { console.error(err); toast('Could not read that audio file: ' + (err?.message || err), 5000); }
+};
+
+window.addEventListener('beforeunload', (e) => { if (S.rec || S.job) { e.preventDefault(); e.returnValue = ''; } });
+window.addEventListener('pagehide', () => { if (S.rec) S.rec.flush(); });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+window.__S = S; // for debugging
+render();

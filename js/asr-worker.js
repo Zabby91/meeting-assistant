@@ -1,0 +1,77 @@
+// Runs Whisper (and optional speaker embeddings) off the main thread, fully on-device.
+import { pipeline, env, AutoProcessor, AutoModel } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
+
+env.allowLocalModels = false;
+
+let asr = null, asrKey = '';
+let sv = null;
+
+const post = (m) => self.postMessage(m);
+
+function progressCb(id) {
+  const files = {};
+  return (p) => {
+    if (p.status === 'progress' && p.total) {
+      files[p.file] = [p.loaded, p.total];
+      let l = 0, t = 0;
+      for (const k in files) { l += files[k][0]; t += files[k][1]; }
+      post({ id, type: 'download', loaded: l, total: t });
+    }
+  };
+}
+
+async function loadAsr(id, model, preferGpu) {
+  const key = model + '|' + preferGpu;
+  if (asr && asrKey === key) return asr;
+  if (asr) { try { await asr.dispose(); } catch {} asr = null; }
+  const tryLoad = (device, dtype) => pipeline('automatic-speech-recognition', model, { device, dtype, progress_callback: progressCb(id) });
+  if (preferGpu && self.navigator?.gpu) {
+    try {
+      asr = await tryLoad('webgpu', { encoder_model: 'fp32', decoder_model_merged: 'q4' });
+      asrKey = key; post({ id, type: 'device', device: 'webgpu' });
+      return asr;
+    } catch (e) { post({ id, type: 'note', text: 'WebGPU not usable, falling back to CPU: ' + e.message }); }
+  }
+  asr = await tryLoad('wasm', 'q8');
+  asrKey = key; post({ id, type: 'device', device: 'wasm' });
+  return asr;
+}
+
+self.onmessage = async (e) => {
+  const { id, cmd } = e.data;
+  try {
+    if (cmd === 'transcribe') {
+      const { audio, model, language, preferGpu } = e.data;
+      const p = await loadAsr(id, model, preferGpu);
+      const opts = { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 };
+      if (!model.endsWith('.en')) { opts.task = 'transcribe'; if (language && language !== 'auto') opts.language = language; }
+      const out = await p(audio, opts);
+      const dur = audio.length / 16000;
+      const segs = (out.chunks || []).map((c) => ({
+        start: c.timestamp[0] ?? 0,
+        end: c.timestamp[1] ?? dur,
+        text: (c.text || '').trim(),
+      })).filter((s) => s.text);
+      post({ id, type: 'done', segments: segs });
+    } else if (cmd === 'embed') {
+      // Speaker embeddings (WavLM x-vectors) for a list of Float32 clips.
+      if (!sv) {
+        const name = 'Xenova/wavlm-base-plus-sv';
+        const processor = await AutoProcessor.from_pretrained(name, { progress_callback: progressCb(id) });
+        const model = await AutoModel.from_pretrained(name, { dtype: 'q8', device: 'wasm', progress_callback: progressCb(id) });
+        sv = { processor, model };
+      }
+      const out = [];
+      for (let i = 0; i < e.data.clips.length; i++) {
+        const inputs = await sv.processor(e.data.clips[i]);
+        const r = await sv.model(inputs);
+        const emb = r.embeddings || r.logits;
+        out.push(Array.from(emb.data));
+        post({ id, type: 'progress', done: i + 1, total: e.data.clips.length });
+      }
+      post({ id, type: 'done', embeddings: out });
+    }
+  } catch (err) {
+    post({ id, type: 'error', message: String(err?.message || err) });
+  }
+};
