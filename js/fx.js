@@ -179,7 +179,7 @@ async function home(app) {
   const g = doneToday && !open ? `Nice work today${name ? ', ' + name : ''} 👏` : h < 12 ? `Buongiorno${name ? ', ' + name : ''} ☕` : h < 18 ? `Buon pomeriggio${name ? ', ' + name : ''}` : doneToday ? `Nice work today${name ? ', ' + name : ''} 👏` : `Buonasera${name ? ', ' + name : ''}`;
   const date = new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
   hello.innerHTML = `<span>${date}</span><span class="fx-greet">${g.replace(/[<&]/g, '')}</span>`;
-  const n = streak();
+  const n = 0; // streak flame removed at Francesco's request (2026-12-10)
   if (n > 0) {
     const up = sessionStorage.getItem('fx-streak-up') === '1'; sessionStorage.removeItem('fx-streak-up');
     hello.insertAdjacentHTML('beforeend', `<span class="fx-flame${up ? ' up' : ''}" title="${n} day${n > 1 ? 's' : ''} in a row with a task done"><svg width="14" height="17" viewBox="0 0 18 22" aria-hidden="true"><path d="M9 1c1 4 7 6 7 13a7 7 0 0 1-14 0c0-3 2-5 3-6 0 2 1 3 2 3 0-4 1-7 2-10z" fill="#F7B32B"/><path d="M9 11c2 2 3 3 3 5a3 3 0 0 1-6 0c0-2 2-3 3-5z" fill="#FF8A7A"/></svg>${n}</span>`);
