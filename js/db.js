@@ -32,17 +32,38 @@ async function store(name, mode = 'readonly') {
   return db.transaction(name, mode).objectStore(name);
 }
 
+// Sync bookkeeping: every saved change gets a time stamp and a nudge, deletions are remembered until synced.
+const changed = () => { try { dispatchEvent(new Event('data-changed')); } catch {} };
+function noteDeleted(kind, id) {
+  try { const d = JSON.parse(localStorage.getItem('syncDeleted') || '{"m":{},"v":{}}'); d[kind][id] = Date.now(); localStorage.setItem('syncDeleted', JSON.stringify(d)); } catch {}
+}
+
 export const db = {
   async listMeetings() {
     const all = await wrap((await store('meetings')).getAll());
     return all.sort((a, b) => b.createdAt - a.createdAt);
   },
   async getMeeting(id) { return wrap((await store('meetings')).get(id)); },
-  async putMeeting(m) { return wrap((await store('meetings', 'readwrite')).put(m)); },
+  // fromSync: a copy that came from Google Drive, so keep its time stamp and don't sync it straight back
+  async putMeeting(m, { fromSync } = {}) {
+    if (!fromSync) m.updatedAt = Date.now();
+    const r = await wrap((await store('meetings', 'readwrite')).put(m));
+    if (!fromSync) changed();
+    return r;
+  },
 
   async listVoices() { return (await wrap((await store('voices')).getAll())).sort((a, b) => (b.me ? 1 : 0) - (a.me ? 1 : 0) || a.name.localeCompare(b.name)); },
-  async putVoice(v) { return wrap((await store('voices', 'readwrite')).put(v)); },
-  async deleteVoice(id) { return wrap((await store('voices', 'readwrite')).delete(id)); },
+  async putVoice(v, { fromSync } = {}) {
+    if (!fromSync) v.updatedAt = Date.now();
+    const r = await wrap((await store('voices', 'readwrite')).put(v));
+    if (!fromSync) changed();
+    return r;
+  },
+  async deleteVoice(id, { fromSync } = {}) {
+    const r = await wrap((await store('voices', 'readwrite')).delete(id));
+    if (!fromSync) { noteDeleted('v', id); changed(); }
+    return r;
+  },
 
   async putChunk(meetingId, idx, int16) {
     const buf = int16.buffer.slice(int16.byteOffset, int16.byteOffset + int16.byteLength);
@@ -77,7 +98,7 @@ export const db = {
       tx.onerror = () => reject(tx.error);
     });
   },
-  async deleteMeeting(id) {
+  async deleteMeeting(id, { fromSync } = {}) {
     const d = await open();
     const m = await this.getMeeting(id);
     await new Promise((resolve, reject) => {
@@ -88,6 +109,7 @@ export const db = {
       tx.oncomplete = resolve;
       tx.onerror = () => reject(tx.error);
     });
+    if (!fromSync && m) { noteDeleted('m', id); changed(); }
     return m;
   },
 };

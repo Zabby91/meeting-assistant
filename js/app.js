@@ -4,6 +4,7 @@ import { importAudioFile } from './audio-import.js';
 import { photoTime, placePhotos } from './photo-import.js';
 import { autoTitle, titleFromReply } from './title.js';
 import { makeBackup, inspectBackup, restoreBackup } from './backup.js';
+import { initSync, syncNow, syncState, setSync, signIn, fetchAudio, NeedSignInError } from './sync.js';
 import { listModels, deleteModels, meetingSizes, deleteOrphans } from './storage.js';
 import { wordsFromTsrp, segmentsFromWords, alignPastedText } from './transcript-import.js';
 import { transcribeMeeting, resetWorker, asrModel } from './transcribe.js';
@@ -131,6 +132,7 @@ async function ensureAudio2(silent) {
 }
 async function jump(t) {
   if (!S.m || !S.m.samples || S.rec) return;
+  if (S.m._audioMissing) return toast('The audio is on your other device. Open the meeting menu to download it from Google Drive', 4000);
   if (S.m.textOnly) return toast('The audio of this meeting was removed');
   // play() must start inside the tap on iOS, so kick it off before any long await when possible
   if (P.id !== S.m.id) await ensureAudio();
@@ -249,9 +251,38 @@ async function homeMenu(tab = S.menuTab || 'voices') {
       <p class="small dim">${self.crossOriginIsolated ? 'Multi-core is active.' : settings.coi ? 'Multi-core starts after the app reloads once.' : ''}</p>
       <p class="small dim" style="font-weight:400">Everything is processed and stored on this phone. Models are downloaded once, then work offline.</p>
       <button class="wide" data-act="storage">Storage${usage ? `: ${usage} in total, models included` : ''}. See what takes space</button>
+      <button class="wide" data-act="syncsheet">${syncLabel()}</button>
       <button class="wide" data-act="backup">Back up or restore my meetings</button>
     </div>`;
   sheet(`<h2>Menu</h2><div class="tabs menutabs"><button class="${tab === 'voices' ? 'on' : ''}" data-act="menutab" data-tab="voices">Voices${voices.length ? ` (${voices.length})` : ''}</button><button class="${tab === 'settings' ? 'on' : ''}" data-act="menutab" data-tab="settings">Settings</button></div>${body}`);
+}
+
+function syncLabel() {
+  const s = syncState();
+  if (!s.on) return 'Sync with Google Drive: off';
+  if (s.error) return 'Sync with Google Drive: needs attention';
+  return `Sync with Google Drive: on${s.last ? `, last ${ago(s.last)}` : ''}`;
+}
+function ago(t) { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' }); }
+function syncSheet() {
+  const s = syncState();
+  if (!s.on || !s.signedInOnce) return sheet(`<h2>Sync with Google Drive</h2>
+    <p class="small">Use your meetings on more than one device, like this phone and your Mac. They are kept in a hidden folder in your own Google Drive that only this app can see. It is free and uses your Drive storage.</p>
+    <p class="small dim">Synced: meetings, transcripts, tasks, slides, photos and saved voices. Audio only if you switch it on, because it is large.</p>
+    ${s.builtInClientId ? '' : `<p class="small dim">Google client ID (from the setup steps)</p><input id="syncid" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="….apps.googleusercontent.com" value="${esc(s.clientId)}">`}
+    <button class="primary wide" data-act="syncstart">Sign in with Google and turn on sync</button>
+    <p class="small dim">Google may say the app isn't verified, because it is your own private app. Tap Continue.</p>
+    ${s.error ? `<p class="small">${esc(s.error)}</p>` : ''}
+    <button class="wide" data-act="closesheet">Not now</button>`);
+  sheet(`<h2>Sync with Google Drive</h2>
+    <p class="small" id="syncprog">${s.running ? 'Syncing…' : s.error ? esc(s.error) : s.last ? `Last synced ${ago(s.last)}.` : 'Not synced yet.'}</p>
+    <button class="primary wide" data-act="syncnow">${s.signedIn ? 'Sync now' : 'Sign in to Google and sync'}</button>
+    <p class="small dim">Sync audio on this device</p>
+    <select data-syncaudio="1"><option value="0" ${s.audio ? '' : 'selected'}>Audio: off</option><option value="1" ${s.audio ? 'selected' : ''}>Audio: on (uses more space and data)</option></select>
+    <p class="small dim" style="font-weight:400">The app syncs when it opens, shortly after every change, and when you tap Sync now. Never while recording. If the same meeting was changed on two devices, the most recent change wins. Deleting a meeting deletes it on every device.</p>
+    <p class="small dim" style="font-weight:400">With audio off, meetings from your other devices arrive without audio. You can still download one meeting's audio from its page.</p>
+    <button class="wide" data-act="syncoff">Turn off sync on this device</button>
+    <button class="wide" data-act="closesheet">Done</button>`);
 }
 
 // Blue card for the carousel on the home screen.
@@ -495,7 +526,8 @@ function tabRecord() {
       <button class="ghost wide" data-act="audiofile">Use an existing audio file instead</button>
       <button class="ghost wide" data-act="sample">Try it with an 11-second sample</button>`;
   }
-  if (m.textOnly) return `<div class="card"><b>Text only</b><p class="dim small">The audio of this ${fmtTime(m.duration)} meeting was removed to save space. The transcript, speakers, tasks and slides are kept.</p>${snapsHtml(m)}
+  if (m.textOnly) return `<div class="card"><b>${m._audioMissing ? 'Audio on your other device' : 'Text only'}</b><p class="dim small">${m._audioMissing ? `This ${fmtTime(m.duration)} meeting came from Google Drive without its audio. The transcript, speakers, tasks and slides are all here.` : `The audio of this ${fmtTime(m.duration)} meeting was removed to save space. The transcript, speakers, tasks and slides are kept.`}</p>${snapsHtml(m)}
+      ${m._audioMissing ? `<button class="wide" data-act="syncaudio1">Download the audio from Google Drive</button>` : ''}
       <button class="primary wide" data-act="tab" data-tab="transcript">Open transcript</button></div>
     <button class="wide" data-act="addphotos">Add slide photos or screenshots</button>
     ${!deck ? `<button class="wide" data-act="deck">Import deck (PDF / PPTX)</button>` : ''}`;
@@ -897,6 +929,31 @@ const actions = {
       <p class="small dim">If the recording came from Voice Memos, the original is still in Voice Memos or Files unless you delete it there.</p>
       <button class="wide danger" data-act="slim2">Remove the audio</button>
       <button class="wide" data-act="closesheet">Cancel</button>`);
+  },
+  // ---- Google Drive sync ----
+  syncsheet() { syncSheet(); },
+  async syncstart() {
+    const inp = $('#syncid');
+    if (inp) { const v = inp.value.trim(); if (!/\.apps\.googleusercontent\.com$/.test(v)) return toast('That does not look like a Google client ID. It ends in .apps.googleusercontent.com', 4000); setSync({ clientId: v }); }
+    if (S.rec || S.job) return toast('Wait for recording or processing to finish first');
+    setSync({ on: true }); signIn();
+  },
+  async syncnow() {
+    if (!syncState().signedIn) { if (S.rec || S.job) return toast('Wait for recording or processing to finish first'); return signIn(); }
+    try {
+      const r = await syncNow({ progress: (p) => { const e = $('#syncprog'); if (e) e.textContent = `Syncing… ${Math.round(p * 100)}%`; } });
+      if (r) toast(r.up + r.down + r.deleted ? `Synced: ${r.up} sent, ${r.down} received${r.deleted ? `, ${r.deleted} deleted` : ''}` : 'Everything is up to date', 2500);
+    } catch (e) { console.error(e); if (!(e instanceof NeedSignInError)) toast('Sync failed: ' + e.message, 5000); }
+    if (!$('#sheet').hidden && $('#syncprog')) syncSheet();
+  },
+  syncaudio(el) { setSync({ audio: el.value === '1' }); if (el.value === '1' && syncState().signedIn) actions.syncnow(); },
+  syncoff() { if (!confirm('Stop syncing on this device? Your meetings stay on this device and in Google Drive.')) return; setSync({ on: false }); syncSheet(); },
+  async syncaudio1() {
+    if (!syncState().on) return toast('Turn on Google Drive sync first (Menu > Settings)');
+    if (!syncState().signedIn) return signIn();
+    toast('Downloading the audio…', 60000);
+    try { const ok = await fetchAudio(S.m.id); toast(ok ? 'Audio downloaded' : 'The audio is not in Google Drive yet. Turn on "Sync audio" on the device that recorded it', 5000); }
+    catch (e) { console.error(e); toast('Could not download the audio: ' + e.message, 5000); }
   },
   async slim2() {
     const m = S.m; if (S.job && S.job.id === m.id) return toast('Wait for processing to finish first');
@@ -1321,6 +1378,7 @@ document.addEventListener('touchcancel', () => { if (swipe.el) { swipe.el.style.
 
 document.addEventListener('input', (e) => { if (e.target.id === 'mfilter') { S.mfilter = e.target.value; const l = $('#mlist'); if (l) l.innerHTML = allMeetingsRows(); } });
 document.addEventListener('change', (e) => {
+  if (e.target.dataset?.syncaudio) return actions.syncaudio(e.target);
   const k = e.target.dataset?.set; if (!k) return;
   settings[k] = k === 'neural' || k === 'gpu' || k === 'coi' || k === 'voices' ? e.target.value === '1' : e.target.value; saveSettings();
   if (k === 'coi') registerSW(true);
@@ -1458,4 +1516,13 @@ async function registerSW(reloadAfter) {
 }
 registerSW(false);
 window.__S = S; // for debugging
-render();
+const syncBoot = initSync({
+  busy: (id) => (S.rec && S.m?.id === id) || S.job?.id === id,
+  onStatus: () => { const e = $('#syncprog'); if (e && !syncState().running) syncSheet(); },
+  onChange: async (ids) => {
+    if (S.m && ids.includes(S.m.id)) { const m = await db.getMeeting(S.m.id); if (m) S.m = m; else { S.m = null; S.view = 'home'; } }
+    const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    if (!typing && $('#sheet').hidden) render();
+  },
+});
+if (!syncBoot.redirecting) render();

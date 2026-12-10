@@ -7,7 +7,7 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
 function crc32(u8) { let c = 0xffffffff; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }
 
-class ZipWriter {
+export class ZipWriter {
   constructor() { this.blob = new Blob([]); this.pend = []; this.pendN = 0; this.off = 0; this.dir = []; }
   add(name, data) {
     const u8 = data instanceof Uint8Array ? data : new Uint8Array(data), nm = enc.encode(name), crc = crc32(u8);
@@ -36,7 +36,7 @@ class ZipWriter {
 }
 
 // Reads the uncompressed zips written above, straight from the file, one entry at a time.
-async function readZip(file) {
+export async function readZip(file) {
   const tailLen = Math.min(file.size, 66000), tail = new DataView(await file.slice(file.size - tailLen).arrayBuffer());
   let p = tail.byteLength - 22; while (p >= 0 && tail.getUint32(p, true) !== 0x06054b50) p--;
   if (p < 0) throw new Error('this is not a backup file');
