@@ -6,7 +6,7 @@ import { listModels, deleteModels, meetingSizes, deleteOrphans } from './storage
 import { wordsFromTsrp, segmentsFromWords, alignPastedText } from './transcript-import.js';
 import { transcribeMeeting, resetWorker, asrModel } from './transcribe.js';
 import { detectSpeakers } from './speakers.js';
-import { identifySpeakers, rememberSpeaker, enrollSample, MATCH } from './voices.js';
+import { reviewClips, clipPcm, applyReview, identifySpeakers, rememberSpeaker, enrollSample, MATCH } from './voices.js';
 import { getSlides, hasDeck, importPdf, importPptx, linkSlides } from './slides.js';
 import { buildPrompt, buildTaskPrompt, parseReply, fmtTime, groupTasks, tasksAsText } from './tasks.js';
 
@@ -48,7 +48,7 @@ let toastT;
 function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), ms); }
 function sheet(html) { $('#sheet-body').innerHTML = html; $('#sheet').hidden = false; hydrate($('#sheet-body')); }
 function closeSheet() { $('#sheet').hidden = true; $('#sheet-body').innerHTML = ''; }
-$('#sheet-bg').onclick = closeSheet;
+$('#sheet-bg').onclick = () => (S.vc ? vcFinish() : closeSheet());
 
 const urls = new Map();
 async function blobUrl(key) {
@@ -60,6 +60,51 @@ async function blobUrl(key) {
 function hydrate(root = app) { root.querySelectorAll('img[data-blob]').forEach(async (img) => { const u = await blobUrl(img.dataset.blob); if (u) img.src = u; img.removeAttribute('data-blob'); }); }
 const spkName = (m, i) => (m.speakers && m.speakers[i]) || 'Speaker ' + (i + 1);
 const save = () => db.putMeeting(S.m);
+
+function pcmWavUrl(pcm) {
+  const dv = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const w = (o, str) => { for (let i = 0; i < str.length; i++) dv.setUint8(o + i, str.charCodeAt(i)); };
+  w(0, 'RIFF'); dv.setUint32(4, 36 + pcm.length * 2, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, SR, true); dv.setUint32(28, SR * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, 'data'); dv.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) dv.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  return URL.createObjectURL(new Blob([dv.buffer], { type: 'audio/wav' }));
+}
+// Voice check: one reusable player, so that after the first tap iOS lets the next clips start on their own.
+const vcAudio = new Audio();
+async function vcShow() {
+  const c = S.vc, clip = c.items[c.i];
+  if (!clip) return vcFinish();
+  const url = pcmWavUrl(await clipPcm(clip));
+  if (S.vc !== c) return;
+  if (c.url) URL.revokeObjectURL(c.url); c.url = url; vcAudio.src = url;
+  const nm = esc(c.v.name);
+  sheet(`<h2>Is this ${nm}?</h2>
+    <p class="small dim">Clip ${c.i + 1} of ${c.items.length} · ${esc(clip.title)} at ${fmtTime(clip.t)}${clip.near ? ' · the app was not sure about this one' : ''}</p>
+    <button class="wide" data-act="vcplay">▶ Play the clip</button>
+    <div class="card small" style="font-weight:400">“${esc(clip.text)}”</div>
+    <button class="primary wide" data-act="vcans" data-a="1">Yes, that's ${nm}</button>
+    <button class="wide" data-act="vcans" data-a="0">No, that's not ${nm}</button>
+    <button class="ghost wide" data-act="vcans" data-a="">Not sure, skip</button>
+    <button class="ghost wide" data-act="vcdone">Finish now</button>`);
+  vcAudio.play().catch(() => {}); // starts by itself once a first tap has unlocked audio
+}
+async function vcFinish() {
+  const c = S.vc; if (!c) return; S.vc = null;
+  vcAudio.pause(); if (c.url) URL.revokeObjectURL(c.url);
+  const n = c.ans.filter((a) => a.yes !== null).length;
+  if (!n) { closeSheet(); return; }
+  sheet(`<h2>Saving your answers</h2><p class="small dim" id="vcprog">Learning from ${n} clip${n > 1 ? 's' : ''}. The first time, this downloads the voice model.</p>`);
+  try {
+    wake.on();
+    const r = await applyReview(c.v.id, c.ans, (st) => { const el = $('#vcprog'); if (el) el.textContent = st.phase === 'voicemodel' ? `Downloading the voice model: ${Math.round(st.pct * 100)}%` : `Listening to the clips: ${Math.round(st.pct * 100)}%`; });
+    resetWorker();
+    S.voicesOpen = true; closeSheet(); render();
+    sheet(`<h2>${esc(c.v.name)}'s voice updated</h2><p class="small">${r.yes} clip${r.yes === 1 ? '' : 's'} added to ${esc(c.v.name)}'s voice. ${r.no} marked as not ${esc(c.v.name)}.</p>
+      <p class="small dim">Nothing was removed from your meetings. A "no" only teaches the app what ${esc(c.v.name)} does not sound like. To apply the sharper voice to an old meeting, open it and choose a speaker count in the menu.</p>
+      <button class="primary wide" data-act="closesheet">OK</button>`);
+  } catch (e) { console.error(e); resetWorker(); closeSheet(); toast('Could not save the answers: ' + e.message, 5000); }
+  finally { wake.off(); try { localStorage.removeItem('crumb'); } catch {} }
+}
 
 // ---- audio player -------------------------------------------------------------
 const audio = $('#audio');
@@ -158,8 +203,9 @@ async function renderHome() {
     <details class="settings" id="voices" ${S.voicesOpen ? 'open' : ''}><summary>Voices${voices.length ? ` (${voices.length})` : ''}</summary>
     <div class="card">
       <p class="small dim" style="font-weight:400">Saved voices are recognised and named automatically in every new meeting. They are stored only on this phone.</p>
-      ${voices.map((v) => `<div class="row" style="margin:8px 0"><b class="grow">${esc(v.name)}${v.me ? ' <span class="badge">me</span>' : ''}</b><span class="small dim">${v.n || 1} sample${(v.n || 1) > 1 ? 's' : ''}</span><button class="ghost" data-act="voicedel" data-id="${v.id}">Remove</button></div>`).join('')}
+      ${voices.map((v) => `<div class="row" style="margin:8px 0"><b class="grow">${esc(v.name)}${v.me ? ' <span class="badge">me</span>' : ''}</b><span class="small dim">${v.n || 1} sample${(v.n || 1) > 1 ? 's' : ''}</span><button class="ghost" data-act="voicecheck" data-id="${v.id}">Check</button><button class="ghost" data-act="voicedel" data-id="${v.id}">Remove</button></div>`).join('')}
       <button class="wide primary" data-act="voiceme">${voices.some((v) => v.me) ? 'Improve my voice with another sample' : 'Add my voice (15 seconds)'}</button>
+      <p class="small dim" style="font-weight:400">Tap Check to listen to a few clips and confirm whether they are that person. Each answer makes the recognition more exact.</p>
       <p class="small dim" style="font-weight:400">To add someone else: open a transcript, tap their name, type who it is and choose Remember this voice.</p>
       <select data-set="voices"><option value="1" ${settings.voices ? 'selected' : ''}>Recognise saved voices: on</option><option value="0" ${settings.voices ? '' : 'selected'}>Recognise saved voices: off</option></select>
     </div></details>
@@ -619,6 +665,7 @@ const actions = {
     sheet(`<h2>Remove audio, keep text?</h2>
       <p class="small"><b>Kept:</b> the transcript, who said what, the to-do list, the slides and slide photos, and which slide each line belongs to.</p>
       <p class="small"><b>Gone for good:</b> the recording. You can no longer play it, tap a line or a task to hear that moment, transcribe it again, re-run speaker detection, or save a voice from this meeting. Check the transcript and the speaker names first, because you cannot listen back to fix them later.</p>
+      <p class="small dim">Voices you already saved stay saved. But the Voices check uses clips from meetings that still have their audio, so check the voices from this meeting first if you want to.</p>
       <p class="small dim">If the recording came from Voice Memos, the original is still in Voice Memos or Files unless you delete it there.</p>
       <button class="wide danger" data-act="slim2">Remove the audio</button>
       <button class="wide" data-act="closesheet">Cancel</button>`);
@@ -628,6 +675,23 @@ const actions = {
     unloadAudio(); await db.removeAudio(m.id);
     m.textOnly = true; delete m.origAudio; await save(); closeSheet(); render(); toast('Audio removed, text kept');
   },
+  async voicecheck(el) {
+    const v = (await db.listVoices()).find((x) => x.id === el.dataset.id); if (!v) return;
+    if (S.job) return toast('Wait for the current processing to finish');
+    const items = await reviewClips(v);
+    if (!items.length) return sheet(`<h2>Nothing to check for ${esc(v.name)} yet</h2><p class="small dim">Clips come from meetings where the app named a speaker ${esc(v.name)}, or nearly did, and whose audio is still on this phone. Import or record a meeting with ${esc(v.name)} in it, then come back.</p><button class="primary wide" data-act="closesheet">OK</button>`);
+    audio.pause();
+    S.vc = { v, items, i: 0, ans: [], url: null };
+    await vcShow();
+  },
+  vcplay() { vcAudio.currentTime = 0; vcAudio.play().catch(() => toast('Could not play this clip')); },
+  async vcans(el) {
+    const c = S.vc; if (!c) return;
+    vcAudio.pause();
+    c.ans.push({ clip: c.items[c.i], yes: el.dataset.a === '1' ? true : el.dataset.a === '0' ? false : null });
+    c.i++; await vcShow();
+  },
+  vcdone() { vcFinish(); },
   menu() {
     const m = S.m, has = (m.segments || []).length > 0;
     sheet(`<h2>${esc(m.title)}</h2>
@@ -862,7 +926,7 @@ document.addEventListener('click', (e) => {
   if (Date.now() - swipe.justSwiped < 400) return; // the tap that ends a swipe is not a tap
   const fn = actions[el.dataset.act]; if (!fn) return;
   // start the keep-awake helper inside the tap for anything that leads to recording or transcribing
-  if (['rec', 'process', 'audiofile', 'sample', 'retranscribe', 'stop', 'spkcount', 'spkremember', 'voicerec'].includes(el.dataset.act)) wake.arm();
+  if (['rec', 'process', 'audiofile', 'sample', 'retranscribe', 'stop', 'spkcount', 'spkremember', 'voicerec', 'voicecheck'].includes(el.dataset.act)) wake.arm();
   if (el.tagName !== 'INPUT') e.preventDefault();
   Promise.resolve(fn(el)).catch((err) => { console.error(err); toast('Error: ' + err.message, 4000); });
 });

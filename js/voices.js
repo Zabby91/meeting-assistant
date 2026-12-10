@@ -49,7 +49,12 @@ export async function identifySpeakers(m, onStatus = () => {}) {
   m.spkVecs = {};
   const vecs = await speakerVectors(m, spks, onStatus);
   const pairs = [];
-  for (const k of spks) if (vecs[k]) for (const v of voices) pairs.push({ k, v, score: cos(vecs[k], v.vec) });
+  for (const k of spks) if (vecs[k]) for (const v of voices) {
+    const score = cos(vecs[k], v.vec);
+    // clips the user rejected for this person ("No, that's not Marco"): if this speaker sounds more like one of those, it is not them
+    if ((v.neg || []).some((x) => cos(vecs[k], x) > score)) continue;
+    pairs.push({ k, v, score });
+  }
   pairs.sort((a, b) => b.score - a.score);
   const usedK = new Set(), usedV = new Set(); let n = 0;
   m.speakers = m.speakers || {};
@@ -93,4 +98,44 @@ export async function enrollSample(name, pcm, me, onStatus) {
   for (let i = 0; i + SR * 3 <= pcm.length; i += SR * 5) clips.push(pcm.slice(i, Math.min(pcm.length, i + SR * 5)));
   if (!clips.length) throw new Error('the sample is too short');
   return upsert(name, meanVec(await embed(clips, onStatus)), me);
+}
+
+// ---- Voice check: the user listens to clips and confirms or rejects them for one saved person ----
+
+// Clips worth asking about: lines by speakers that were named as this person, or nearly matched them, in meetings that still have audio.
+export async function reviewClips(v, max = 8) {
+  const seen = new Set(v.seen || []), near = [], named = [];
+  for (const m of await db.listMeetings()) {
+    if (!m.samples || m.textOnly || !(m.segments || []).length) continue;
+    for (const spk of new Set(m.segments.map((s) => s.spk))) {
+      const isNamed = (m.speakerVoice || {})[spk] === v.id || String((m.speakers || {})[spk] || '').toLowerCase() === v.name.toLowerCase();
+      const isNear = !isNamed && (m.voiceNear || {})[spk] && m.voiceNear[spk].name === v.name;
+      if (!isNamed && !isNear) continue;
+      const segs = m.segments.filter((s) => s.spk === spk && s.end - s.start >= 2 && !seen.has(m.id + ':' + s.id)).sort((a, b) => b.end - b.start - (a.end - a.start)).slice(0, 3);
+      for (const s of segs) (isNear ? near : named).push({ m, key: m.id + ':' + s.id, t: s.start, end: Math.min(s.end, s.start + 6), text: s.text, title: m.title, near: isNear });
+    }
+  }
+  // doubtful ones first, then a mix
+  const out = []; while (out.length < max && (near.length || named.length)) { if (near.length) out.push(near.shift()); if (out.length < max && named.length) out.push(named.shift()); }
+  return out;
+}
+
+export const clipPcm = (c) => readPcm(c.m, c.t * SR, c.end * SR);
+
+// answers: [{ clip, yes: true | false }]. Yes sharpens the person's voice print; No is kept as "not this person".
+export async function applyReview(voiceId, answers, onStatus) {
+  const use = answers.filter((a) => a.yes === true || a.yes === false);
+  if (!use.length) return null;
+  const pcms = []; for (const a of use) pcms.push(await clipPcm(a.clip));
+  const embs = await embed(pcms, onStatus);
+  const v = (await db.listVoices()).find((x) => x.id === voiceId); if (!v) return null;
+  let yes = 0, no = 0;
+  use.forEach((a, i) => {
+    const e = norm(embs[i]);
+    if (a.yes) { const n = Math.min(v.n || 1, 8); v.vec = norm(v.vec.map((x, j) => x * n + e[j])); v.n = (v.n || 1) + 1; yes++; }
+    else { v.neg = [...(v.neg || []), e].slice(-20); no++; }
+    v.seen = [...(v.seen || []), a.clip.key].slice(-400);
+  });
+  v.updatedAt = Date.now(); await db.putVoice(v);
+  return { yes, no };
 }
