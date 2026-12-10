@@ -522,15 +522,29 @@ function tabTasks() {
   if (!has) return stepsHtml;
   const slides = getSlides(m);
   const open = m.tasks.filter((t) => !t.done).length;
-  return `<p class="small dim">${open} open of ${m.tasks.length}. Tap a time to hear the moment it was said.</p>` + groupTasks(m).map((g) => {
-    const s = slides.find((x) => x.n === g.slide);
-    return `<div class="tgroup"><div class="thead" ${g.slide ? `data-act="viewslide" data-n="${g.slide}"` : ''}>${g.slide ? (s && s.img ? `<img data-blob="${s.img}" alt="">` : `<div class="ph">${g.slide}</div>`) : ''}
-      <div><div class="k">${g.slide ? 'Slide ' + g.slide : 'General'}</div>${s && s.source !== 'photo' && s.title ? `<div class="n">${esc(s.title)}</div>` : ''}</div></div>
-      ${g.tasks.map((t) => `<div class="task ${t.done ? 'done' : ''}"><input type="checkbox" data-act="toggle" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
-        <div class="grow"><div class="tx">${esc(t.text)}</div>${t.owner ? `<div class="small dim">Owner: ${esc(t.owner)}</div>` : ''}${t.quote ? `<div class="q">“${esc(t.quote)}”</div>` : ''}
-        ${t.t !== null ? `<button class="jump" data-act="jump" data-t="${Math.max(0, t.t - 3)}"><i>▶</i>${t.by ? esc(t.by) + ' at ' : ''}${fmtTime(t.t)}</button>` : ''}
-        <button class="jump askclaude" data-act="taskprompt" data-id="${t.id}"><i>✦</i>Ask Claude to do this</button></div></div>`).join('')}</div>`;
-  }).join('') + `<button class="primary wide" data-act="copytasks">Copy to-do list as text</button>
+  // "As it happened": tasks on a timeline in the order they were said, each under the quote in that speaker's colour.
+  const dur = m.duration || Math.max(1, ...m.segments.map((x) => x.end || 0));
+  const segAt = (t) => m.segments.find((x) => x.start <= t && t < x.end) || m.segments.reduce((best, x) => (Math.abs(x.start - t) < Math.abs((best?.start ?? 1e9) - t) ? x : best), null);
+  const timed = m.tasks.filter((t) => t.t !== null && t.t !== undefined).sort((x, y) => x.t - y.t);
+  const untimed = m.tasks.filter((t) => t.t === null || t.t === undefined);
+  const card = (t) => {
+    const sl = t.slide ? slides.find((x) => x.n === t.slide) : null;
+    return `<div class="tlcard task ${t.done ? 'done' : ''}"><input type="checkbox" data-act="toggle" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
+      <div class="grow"><div class="tx">${esc(t.text)}</div>${t.owner ? `<div class="small dim">For ${esc(t.owner)}</div>` : ''}
+        <div class="tlact">${t.slide ? `<button class="tlchip" data-act="viewslide" data-n="${t.slide}">Slide ${t.slide}${sl && sl.title && sl.source !== 'photo' && sl.source !== 'prephoto' ? ' · ' + esc(sl.title.slice(0, 24)) : ''}</button>` : ''}<button class="tlchip ask" data-act="taskprompt" data-id="${t.id}">✦ Ask Claude</button></div></div></div>`;
+  };
+  const item = (t) => {
+    const sg = segAt(t.t), spk = sg ? sg.spk : 0;
+    const who = t.by || (sg ? spkName(m, spk) : '');
+    const said = t.quote || (sg && sg.text ? (sg.text.length > 110 ? sg.text.slice(0, 107) + '…' : sg.text) : '');
+    return `<div class="tlrow c${spk % 6}${m.meSpk === spk ? ' me' : ''}"><div class="tlt"><button data-act="jump" data-t="${Math.max(0, t.t - 3)}" aria-label="Play from ${fmtTime(t.t)}">${fmtTime(t.t)}</button><i></i></div>
+      <div class="tlbody">${said ? `<div class="tlq">${avatar(m, spk)}<button class="tlbub" data-act="jump" data-t="${Math.max(0, t.t - 3)}">“${esc(said)}”${who ? `<span>${esc(who)}</span>` : ''}</button></div>` : ''}${card(t)}</div></div>`;
+  };
+  return `<p class="small dim">${open} open of ${m.tasks.length}, in the order they came up. Tap a time or a quote to hear it.</p>
+    <div class="tlbar">${timed.map((t) => `<button class="${t.done ? 'done' : ''}" style="left:${Math.min(100, (t.t / dur) * 100).toFixed(1)}%" data-act="jump" data-t="${Math.max(0, t.t - 3)}" aria-label="${esc(t.text)}"></button>`).join('')}</div>
+    <div class="timeline">${timed.map(item).join('')}</div>
+    ${untimed.length ? `<div class="sechead">Not tied to a moment</div>${untimed.map(card).join('')}` : ''}
+    <button class="primary wide" data-act="copytasks">Copy to-do list as text</button>
     <details><summary class="dim small" style="padding:10px 0">Redo the to-do list</summary>${stepsHtml}</details>`;
 }
 
