@@ -363,65 +363,72 @@ function allMeetingsRows() {
 }
 
 // Open tasks from every meeting, grouped by meeting.
+// Shared task list look (Open Tasks and a meeting's Tasks tab): rows with chips, ordered by Time, Slide or Person.
+const hasT = (t) => t.t !== null && t.t !== undefined;
+const atViewNow = () => { const v = S.atView || localStorage.getItem('atView') || 'time'; return ['time', 'slide', 'person'].includes(v) ? v : 'time'; };
+function taskRow(m, t, local, show = {}) {
+  const sl = t.slide ? getSlides(m).find((x) => x.n === t.slide) : null;
+  const sTitle = sl && sl.title && !/^slide \d+$/i.test(sl.title) && sl.source !== 'photo' && sl.source !== 'prephoto' ? ' · ' + esc(sl.title.length > 22 ? sl.title.slice(0, 21) + '…' : sl.title) : '';
+  const slideBtn = t.slide && show.slide !== false ? `<button class="atc blue" data-act="${local ? 'viewslide' : 'slidein'}" data-mid="${m.id}" data-n="${t.slide}">Slide ${t.slide}${sTitle}</button>` : '';
+  return `<div class="task atrow ${t.done ? 'done' : ''}"><input type="checkbox" data-act="${local ? 'toggle' : 'toggleall'}" data-mid="${local ? '' : m.id}" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
+    <div class="grow"><div class="tx">${esc(t.text)}</div>${local && t.quote ? `<div class="atq">“${esc(t.quote)}”${t.by ? ` · ${esc(t.by)}` : ''}</div>` : ''}<div class="atchips">
+      ${!local && show.meeting !== false ? `<button class="atc" data-act="opentasks" data-id="${m.id}">${esc(m.title.length > 26 ? m.title.slice(0, 25) + '…' : m.title)}</button>` : ''}
+      ${slideBtn}
+      ${hasT(t) && show.time !== false ? `<button class="atc ink" data-act="${local ? 'jump' : 'jumpin'}" data-mid="${m.id}" data-t="${Math.max(0, t.t - 3)}">▶ ${fmtTime(t.t)}</button>` : ''}
+      ${t.owner && show.owner !== false ? `<span class="atc">For ${esc(t.owner)}</span>` : ''}
+      ${local ? `<button class="atc ink" data-act="taskprompt" data-id="${t.id}">✦ Ask Claude</button>` : ''}</div></div></div>`;
+}
+function taskInner(m, tasks, v, isMe, local) {
+  const sub = (label, n, extra = '', act = '') => `<div class="atsub" ${act}>${extra}<span class="grow">${label}</span><span>${n}</span></div>`;
+  const row = (t, show) => taskRow(m, t, local, show);
+  let inner = '';
+  if (v === 'time') {
+    const xs = [...tasks].sort((p, q) => (p.t ?? 1e9) - (q.t ?? 1e9));
+    inner = xs.map((t) => `<div class="attime"><button data-act="${local ? 'jump' : 'jumpin'}" data-mid="${m.id}" data-t="${hasT(t) ? Math.max(0, t.t - 3) : 0}" ${hasT(t) ? '' : 'disabled'}>${hasT(t) ? fmtTime(t.t) : '–'}</button>${row(t, { time: false })}</div>`).join('');
+  } else if (v === 'slide') {
+    const slides = getSlides(m);
+    const nums = [...new Set(tasks.filter((t) => t.slide).map((t) => t.slide))].sort((p, q) => p - q);
+    for (const n of nums) {
+      const sl = slides.find((x) => x.n === n), ys = tasks.filter((t) => t.slide === n).sort((p, q) => (p.t ?? 1e9) - (q.t ?? 1e9));
+      const thumb = sl && sl.img ? `<img class="atthumb" data-blob="${sl.img}" alt="">` : `<span class="atthumb ph">${n}</span>`;
+      inner += sub(`Slide ${n}${sl && sl.title && !/^slide \d+$/i.test(sl.title) && sl.source !== 'photo' ? ' · ' + esc(sl.title) : ''} ›`, ys.length, thumb, `role="button" data-act="${local ? 'viewslide' : 'slidein'}" data-mid="${m.id}" data-n="${n}"`) + ys.map((t) => row(t, { slide: false })).join('');
+    }
+    const other = tasks.filter((t) => !t.slide);
+    if (other.length) inner += sub('Not about a slide', other.length) + other.map((t) => row(t, { slide: false })).join('');
+  } else {
+    const groups = new Map();
+    for (const t of tasks) { const k = isMe(t.owner) ? 'You' : t.owner.trim(); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); }
+    const keys = [...groups.keys()].sort((p, q) => (p === 'You' ? -1 : q === 'You' ? 1 : groups.get(q).length - groups.get(p).length));
+    for (const k of keys) {
+      const ys = groups.get(k).sort((p, q) => (p.t ?? 1e9) - (q.t ?? 1e9));
+      const avc = k === 'You' ? '3 meav' : [...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) % 6;
+      inner += sub(esc(k), ys.length, `<span class="av c${avc}">${esc(initials(k))}</span>`) + ys.map((t) => row(t, { owner: false })).join('');
+    }
+  }
+  return inner;
+}
+const meChecker = (voices) => { const meName = (voices.find((x) => x.me) || {}).name; return (o) => !o || /^(me|you|io)$/i.test(o) || (meName && o.toLowerCase() === meName.toLowerCase()); };
+const viewSwitch = (v) => `<div class="atviews">${[['time', 'Time', ICON.clock], ['slide', 'Slide', ICON.slide], ['person', 'Person', ICON.person]].map(([k, l, ic]) => `<button class="${v === k ? 'on' : ''}" data-act="atview" data-v="${k}">${ic}${l}</button>`).join('')}</div>`;
+
 async function renderAllTasks() {
   S.list = await db.listMeetings();
   const voices = await db.listVoices().catch(() => []);
   if (S.view !== 'alltasks') return;
-  let v = S.atView || localStorage.getItem('atView') || 'time'; if (!['time', 'slide', 'person'].includes(v)) v = 'time';
-  const meName = (voices.find((x) => x.me) || {}).name;
-  const isMe = (o) => !o || /^(me|you|io)$/i.test(o) || (meName && o.toLowerCase() === meName.toLowerCase());
+  const v = atViewNow(), isMe = meChecker(voices);
   const keep = (t) => S.showDone || !t.done;
-  const all = [];
-  for (const m of S.list) for (const t of m.tasks || []) if (keep(t)) all.push({ m, t });
   const open = S.list.reduce((n, m) => n + (m.tasks || []).filter((t) => !t.done).length, 0);
   const done = S.list.reduce((n, m) => n + (m.tasks || []).filter((t) => t.done).length, 0);
-  const nMeet = new Set(all.filter((x) => !x.t.done).map((x) => x.m.id)).size;
-  const has = (t) => t.t !== null && t.t !== undefined;
-  const dshort = (m) => new Date(m.createdAt).toLocaleDateString([], { day: 'numeric', month: 'short' });
-  const row = ({ m, t }, show = {}) => `<div class="task atrow ${t.done ? 'done' : ''}"><input type="checkbox" data-act="toggleall" data-mid="${m.id}" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
-    <div class="grow"><div class="tx">${esc(t.text)}</div><div class="atchips">
-      ${show.meeting !== false ? `<button class="atc" data-act="opentasks" data-id="${m.id}">${esc(m.title.length > 26 ? m.title.slice(0, 25) + '…' : m.title)}</button>` : ''}
-      ${t.slide && show.slide !== false ? `<span class="atc blue">Slide ${t.slide}</span>` : ''}
-      ${has(t) && show.time !== false ? `<button class="atc ink" data-act="jumpin" data-mid="${m.id}" data-t="${Math.max(0, t.t - 3)}">▶ ${fmtTime(t.t)}</button>` : ''}
-      ${t.owner && show.owner !== false ? `<span class="atc">For ${esc(t.owner)}</span>` : ''}</div></div></div>`;
-  const ghead = (title, sub, n, extra = '') => `<div class="athead">${extra}<span class="grow"><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</span><span class="n">${n} ${S.showDone ? '' : 'open'}</span></div>`;
-  // Always grouped by meeting (newest first); the view decides the order inside each meeting.
-  const sub = (label, n, extra = '') => `<div class="atsub">${extra}<span class="grow">${label}</span><span>${n}</span></div>`;
+  const nMeet = S.list.filter((m) => (m.tasks || []).some((t) => !t.done)).length;
   let body = '';
   for (const m of S.list) {
-    const xs = all.filter((x) => x.m === m); if (!xs.length) continue;
-    let inner = '';
-    if (v === 'time') {
-      xs.sort((p, q) => (p.t.t ?? 1e9) - (q.t.t ?? 1e9));
-      inner = xs.map((x) => `<div class="attime"><button data-act="jumpin" data-mid="${m.id}" data-t="${has(x.t) ? Math.max(0, x.t.t - 3) : 0}" ${has(x.t) ? '' : 'disabled'}>${has(x.t) ? fmtTime(x.t.t) : '–'}</button>${row(x, { meeting: false, time: false })}</div>`).join('');
-    } else if (v === 'slide') {
-      const slides = getSlides(m);
-      const nums = [...new Set(xs.filter((x) => x.t.slide).map((x) => x.t.slide))].sort((p, q) => p - q);
-      for (const n of nums) {
-        const sl = slides.find((x) => x.n === n), ys = xs.filter((x) => x.t.slide === n).sort((p, q) => (p.t.t ?? 1e9) - (q.t.t ?? 1e9));
-        const thumb = sl && sl.img ? `<img class="atthumb" data-blob="${sl.img}" alt="">` : `<span class="atthumb ph">${n}</span>`;
-        inner += sub(`Slide ${n}${sl && sl.title && !/^slide \d+$/i.test(sl.title) ? ' · ' + esc(sl.title) : ''}`, ys.length, thumb) + ys.map((x) => row(x, { meeting: false, slide: false })).join('');
-      }
-      const other = xs.filter((x) => !x.t.slide);
-      if (other.length) inner += sub('Not about a slide', other.length) + other.map((x) => row(x, { meeting: false, slide: false })).join('');
-    } else {
-      const groups = new Map();
-      for (const x of xs) { const k = isMe(x.t.owner) ? 'You' : x.t.owner.trim(); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); }
-      const keys = [...groups.keys()].sort((p, q) => (p === 'You' ? -1 : q === 'You' ? 1 : groups.get(q).length - groups.get(p).length));
-      for (const k of keys) {
-        const ys = groups.get(k);
-        const avc = k === 'You' ? '3 meav' : [...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) % 6;
-        inner += sub(esc(k), ys.length, `<span class="av c${avc}">${esc(initials(k))}</span>`) + ys.map((x) => row(x, { meeting: false, owner: false })).join('');
-      }
-    }
-    body += `<div class="atgroup">${ghead(`<button class="atlink" data-act="opentasks" data-id="${m.id}">${esc(m.title)} ›</button>`, new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }), xs.filter((x) => !x.t.done).length)}${inner}</div>`;
+    const ts = (m.tasks || []).filter(keep); if (!ts.length) continue;
+    body += `<div class="atgroup"><div class="athead"><span class="grow"><b><button class="atlink" data-act="opentasks" data-id="${m.id}">${esc(m.title)} ›</button></b><span>${new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span></span><span class="n">${ts.filter((t) => !t.done).length} ${S.showDone ? '' : 'open'}</span></div>${taskInner(m, ts, v, isMe, false)}</div>`;
   }
-  const VIEWS = [['time', 'Time', ICON.clock], ['slide', 'Slide', ICON.slide], ['person', 'Person', ICON.person]];
   app.innerHTML = `<div class="page alltasks">
     <div class="athero">
       <div class="row"><button class="iconbtn" data-act="home" aria-label="Back">${ICON.back}</button></div>
       <div class="atcount"><big>${open}</big><span>open task${open === 1 ? '' : 's'}<small>${nMeet ? `from ${nMeet} meeting${nMeet === 1 ? '' : 's'}` : ''}${done ? ` · ${done} done` : ''}</small></span></div>
-      <div class="atviews">${VIEWS.map(([k, l, ic]) => `<button class="${v === k ? 'on' : ''}" data-act="atview" data-v="${k}">${ic}${l}</button>`).join('')}</div>
+      ${viewSwitch(v)}
     </div>
     ${body || `<p class="dim center" style="margin-top:40px">${done ? 'Everything is done.' : 'No tasks yet. They appear here once a meeting has a to-do list.'}</p>`}
     ${done ? `<button class="wide" data-act="showdone">${S.showDone ? 'Hide done tasks' : `Show ${done} done task${done === 1 ? '' : 's'}`}</button>` : ''}</div>`;
@@ -643,28 +650,10 @@ function tabTasks() {
   if (!has) return stepsHtml;
   const slides = getSlides(m);
   const open = m.tasks.filter((t) => !t.done).length;
-  // "As it happened": tasks on a timeline in the order they were said, each under the quote in that speaker's colour.
-  const dur = m.duration || Math.max(1, ...m.segments.map((x) => x.end || 0));
-  const segAt = (t) => m.segments.find((x) => x.start <= t && t < x.end) || m.segments.reduce((best, x) => (Math.abs(x.start - t) < Math.abs((best?.start ?? 1e9) - t) ? x : best), null);
-  const timed = m.tasks.filter((t) => t.t !== null && t.t !== undefined).sort((x, y) => x.t - y.t);
-  const untimed = m.tasks.filter((t) => t.t === null || t.t === undefined);
-  const card = (t) => {
-    const sl = t.slide ? slides.find((x) => x.n === t.slide) : null;
-    return `<div class="tlcard task ${t.done ? 'done' : ''}"><input type="checkbox" data-act="toggle" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
-      <div class="grow"><div class="tx">${esc(t.text)}</div>${t.owner ? `<div class="small dim">For ${esc(t.owner)}</div>` : ''}
-        <div class="tlact">${t.slide ? `<button class="tlchip" data-act="viewslide" data-n="${t.slide}">Slide ${t.slide}${sl && sl.title && sl.source !== 'photo' && sl.source !== 'prephoto' ? ' · ' + esc(sl.title.slice(0, 24)) : ''}</button>` : ''}<button class="tlchip ask" data-act="taskprompt" data-id="${t.id}">✦ Ask Claude</button></div></div></div>`;
-  };
-  const item = (t) => {
-    const sg = segAt(t.t), spk = sg ? sg.spk : 0;
-    const who = t.by || (sg ? spkName(m, spk) : '');
-    const said = t.quote || (sg && sg.text ? (sg.text.length > 110 ? sg.text.slice(0, 107) + '…' : sg.text) : '');
-    return `<div class="tlrow c${spk % 6}${m.meSpk === spk ? ' me' : ''}"><div class="tlt"><button data-act="jump" data-t="${Math.max(0, t.t - 3)}" aria-label="Play from ${fmtTime(t.t)}">${fmtTime(t.t)}</button><i></i></div>
-      <div class="tlbody">${said ? `<div class="tlq">${avatar(m, spk)}<button class="tlbub" data-act="jump" data-t="${Math.max(0, t.t - 3)}">“${esc(said)}”${who ? `<span>${esc(who)}</span>` : ''}</button></div>` : ''}${card(t)}</div></div>`;
-  };
-  return `<p class="small dim">${open} open of ${m.tasks.length}, in the order they came up. Tap a time or a quote to hear it.</p>
-    <div class="tlbar">${timed.map((t) => `<button class="${t.done ? 'done' : ''}" style="left:${Math.min(100, (t.t / dur) * 100).toFixed(1)}%" data-act="jump" data-t="${Math.max(0, t.t - 3)}" aria-label="${esc(t.text)}"></button>`).join('')}</div>
-    <div class="timeline">${timed.map(item).join('')}</div>
-    ${untimed.length ? `<div class="sechead">Not tied to a moment</div>${untimed.map(card).join('')}` : ''}
+  // Same look as Open Tasks: one card, ordered by Time, Slide or Person (shared switch).
+  const v = atViewNow(), isMe = meChecker(S.voices || []);
+  return `<div class="mtasks"><div class="mthead"><div class="atcount"><big>${open}</big><span>open of ${m.tasks.length}<small>Tap a slide to see it, a time to hear it</small></span></div>${viewSwitch(v)}</div>
+    <div class="atgroup">${taskInner(m, m.tasks, v, isMe, true)}</div></div>
     <button class="primary wide" data-act="copytasks">Copy to-do list as text</button>
     <details><summary class="dim small" style="padding:10px 0">Redo the to-do list</summary>${stepsHtml}</details>`;
 }
@@ -923,6 +912,7 @@ const actions = {
     t.done = el.checked; await db.putMeeting(m);
     el.closest('.task')?.classList.toggle('done', t.done); if (!S.showDone && t.done) setTimeout(() => S.view === 'alltasks' && render(), 700);
   },
+  async slidein(el) { await actions.open(el, el.dataset.mid); S.tab = 'tasks'; render(); actions.viewslide(el); },
   async jumpin(el) { await actions.open(el, el.dataset.mid); S.tab = 'tasks'; render(); await jump(+el.dataset.t); },
   tab(el) { S.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
   rename() {
