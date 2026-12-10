@@ -369,3 +369,46 @@ button.link { background: none; color: var(--acc); font-weight: 600; font-size: 
 button.atc.blue { border: 0; }
 .mtasks .atviews::before { content: 'Order by'; }
 #sheet-body .task button.jump.jump.jump { background: var(--ink); color: #fff; }
+
+/* Home sun path (time of day) */
+.sunpath { position: relative; height: 140px; margin: 10px 0 0; }
+.sunpath svg { position: absolute; inset: 0; width: 100%; height: 140px; overflow: visible; }
+.sunpath .arc { fill: none; stroke: #9DB8F2; stroke-width: 2; stroke-dasharray: 2 7; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.sunpath circle { fill: #fff; stroke: var(--acc); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+.sunpath circle.done { fill: var(--acc); }
+.sunpath text { font: 500 10px Montserrat, sans-serif; fill: var(--faint); text-anchor: middle; }
+.sunpath .orb { position: absolute; width: 0; height: 0; }
+.sunpath .sun { position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; border-radius: 50%; background: #FFC94D; box-shadow: 0 0 0 8px rgba(255,201,77,.25); animation: sp-bob 3.5s ease-in-out infinite; }
+.sunpath .sun i { position: absolute; inset: -14px; border-radius: 50%; border: 2px dashed rgba(255,181,71,.6); animation: sp-spin 18s linear infinite; }
+.sunpath .moon { position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; border-radius: 50%; box-shadow: -8px 5px 0 0 #FFE9A8; animation: sp-bob 5s ease-in-out infinite; }
+.sunpath .bird { position: absolute; top: 18px; left: 0; animation: sp-fly 16s linear infinite; }
+.sunpath .bird svg { position: static; width: 22px; height: 10px; overflow: visible; }
+.sunpath .bird path { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-linecap: round; transform-origin: 11px 5px; animation: sp-flap .5s ease-in-out infinite; }
+.sunpath .fly { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: #FFE58A; box-shadow: 0 0 8px #FFE58A; animation: sp-glow 3s ease-in-out infinite; }
+.sunlegend { font-size: 12px; font-weight: 500; color: var(--dim); margin-top: 2px; }
+.sunlegend b { color: var(--acc); font-weight: 700; } .sunlegend .done { color: var(--acc); }
+@keyframes sp-bob { 50% { transform: translateY(-5px); } }
+@keyframes sp-spin { to { transform: rotate(360deg); } }
+@keyframes sp-fly { from { transform: translate(-30px, 10px); } to { transform: translate(380px, -20px); } }
+@keyframes sp-flap { 50% { transform: scaleY(-.6); } }
+@keyframes sp-glow { 0%, 100% { opacity: .2; transform: translate(0, 0); } 50% { opacity: 1; transform: translate(6px, -8px); } }
+@media (prefers-reduced-motion: reduce) { .sunpath * { animation: none !important; } }
+html.fx-calm .sunpath * { animation: none !important; }
+
+/* Night Home (20:00 to 6:00) */
+body.night { background: #14204A; }
+body.night { background: linear-gradient(180deg, #14204A 0%, #1B2A63 360px, #14204A 100%) fixed; }
+.page.home.night { color: #fff; }
+.home.night .hello *, .home.night h1 { color: #fff; }
+.home.night .hello, .home.night .hello span:first-child, .home.night .sunlegend, .home.night .stat span, .home.night .meeting .dim, .home.night .sechead + p { color: #C9D5F5; }
+.home.night .sunpath .arc { stroke: rgba(255,255,255,.35); }
+.home.night .sunpath circle { fill: #14204A; stroke: #7C9DEB; } .home.night .sunpath circle.done { fill: #7C9DEB; }
+.home.night .sunpath text { fill: #8E9BD0; }
+.home.night .sunlegend b, .home.night .sunlegend .done { color: #fff; }
+.home.night .stat { background: rgba(255,255,255,.06); border-color: rgba(255,255,255,.18); color: #fff; }
+.home.night .meeting { background: transparent; color: #fff; }
+.home.night .mcard.plan { background: rgba(255,255,255,.12); color: #fff; } .home.night .mcard.plan .plus { background: rgba(255,255,255,.2); }
+.home.night .sqbtn { background: rgba(255,255,255,.16); color: #fff; }
+.home.night .micdock { background: linear-gradient(to top, #14204A 62%, rgba(20,32,74,0)); }
+.home.night .warn { color: var(--amber-ink); }
+html:has(body.night) { background: #14204A; }

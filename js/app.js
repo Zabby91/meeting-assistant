@@ -208,7 +208,8 @@ function render() {
   syncPill();
   const live = S.view === 'meeting' && !!S.rec && S.tab === 'record';
   document.body.classList.toggle('live', live);
-  const tc = $('meta[name=theme-color]'); if (tc) tc.content = live ? '#1F55D6' : '#FFFFFF';
+  if (S.view !== 'home') document.body.classList.remove('night');
+  const tc = $('meta[name=theme-color]'); if (tc) tc.content = live ? '#1F55D6' : S.view === 'home' && isNight() ? '#14204A' : '#FFFFFF';
   if (S.view === 'home') return renderHome();
   if (S.view === 'alltasks') return renderAllTasks();
   if (S.view === 'allmeetings') return renderAllMeetings();
@@ -227,9 +228,12 @@ async function renderHome() {
   const planned = S.list.filter((m) => !m.samples && !(m.segments || []).length);
   // Every meeting is in the carousel (newest first), so he can scroll through them all.
   const cards = [...planned, ...S.list.filter((m) => !planned.includes(m))].slice(0, 30);
-  app.innerHTML = `<div class="page home">
+  const night = isNight();
+  document.body.classList.toggle('night', night);
+  app.innerHTML = `<div class="page home${night ? ' night' : ''}">
     <div class="homebar"><div class="hello">${new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · ${greeting()}</div><button class="iconbtn sqbtn" data-act="homemenu" aria-label="Menu: voices and settings">${ICON.dots}</button></div>
     <h1>Your<br><span class="lt">Meetings</span></h1>
+    ${sunPath(S.list)}
     ${crashNote ? `<div class="warn">${esc(crashNote)}</div>` : ''}
     ${standalone ? '' : `<div class="warn">Install for best results: tap <b>Share</b> then <b>Add to Home Screen</b>, and open the app from its icon.</div>`}
     <div class="carousel"><button class="mcard plan" data-act="plan" aria-label="Prepare a future meeting"><span class="plus">${ICON.plus}</span><span>Prepare a meeting</span></button>${cards.map((m, i) => mcard(m, i)).join('')}${S.list.length > 30 ? `<button class="mcard plan" data-act="allmeetings"><span>See all ${S.list.length}</span></button>` : ''}</div>
@@ -316,6 +320,40 @@ function syncSheet() {
     <p class="small dim" style="font-weight:400">Recordings always go up to Google Drive and stay there until you delete the meeting or use Remove audio, keep text. On your other devices a meeting arrives with its text, and a Download audio button on its page fetches the recording.</p>
     <button class="wide" data-act="syncoff">Turn off sync on this device</button>
     <button class="wide" data-act="closesheet">Done</button>`);
+}
+
+// ---- Home: the sun path (design option 2) -------------------------------------
+// A dotted arc for the day (6:00 to 22:00). The sun sits at the real time, today's meetings are dots on it
+// (filled once recorded). After 20:00 and before 6:00 the Home turns to night: a moon crosses the arc and fireflies glow.
+const isNight = () => { const h = new Date().getHours(); return h >= 20 || h < 6; };
+function sunPath(list) {
+  const now = new Date(), h = now.getHours() + now.getMinutes() / 60, night = isNight();
+  const P = (u) => { u = Math.max(0, Math.min(1, u)); const x = (1 - u) ** 2 * 20 + 2 * (1 - u) * u * 175 + u * u * 330, y = (1 - u) ** 2 * 110 + 2 * (1 - u) * u * -20 + u * u * 110; return [x, y]; };
+  const dayU = (hh) => (hh - 6) / 16;
+  const today = now.toDateString();
+  const hourOf = (t) => { const d = new Date(t); return d.getHours() + d.getMinutes() / 60; };
+  const items = [];
+  for (const m of list) {
+    if (m.samples > 0 && new Date(m.createdAt).toDateString() === today) items.push({ m, h: hourOf(m.createdAt), done: true });
+    else if (!m.samples && m.when && new Date(m.when).toDateString() === today) items.push({ m, h: hourOf(m.when), done: false });
+  }
+  items.sort((a, b) => a.h - b.h);
+  const dots = items.map(({ m, h: mh, done }) => { const [x, y] = P(dayU(mh)); return `<circle class="${done ? 'done' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5"><title>${esc(m.title)}</title></circle>`; }).join('');
+  const [ox, oy] = P(night ? (h >= 20 ? (h - 20) / 10 : (h + 4) / 10) : dayU(h));
+  const orb = night ? '<span class="moon"></span>' : '<span class="sun"><i></i></span>';
+  const extras = night
+    ? [[18, 92], [42, 112], [68, 98], [90, 118]].map(([l, t], i) => `<i class="fly" style="left:${l}%;top:${t}px;animation-delay:${i * .6}s"></i>`).join('')
+    : '<span class="bird"><svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true"><path d="M1 5 Q6 0 11 5 Q16 0 21 5"/></svg></span>';
+  const fmt = (mh) => `${String(Math.floor(mh)).padStart(2, '0')}:${String(Math.round((mh % 1) * 60)).padStart(2, '0')}`;
+  const next = items.find((x) => !x.done && x.h >= h);
+  const legend = items.length
+    ? items.slice(0, 3).map((x) => `<span class="${x.done ? 'done' : ''}">● ${fmt(x.h)} ${esc(x.m.title.length > 22 ? x.m.title.slice(0, 21) + '…' : x.m.title)}</span>`).join(' · ')
+    : night ? 'No meetings today. Rest well.' : 'No meetings today yet.';
+  return `<div class="sunpath" aria-hidden="true">
+    <svg viewBox="0 0 350 140" preserveAspectRatio="none"><path class="arc" d="M20 110 Q175 -20 330 110"/>${dots}
+      <text x="20" y="132">6</text><text x="175" y="132">14</text><text x="330" y="132">22</text></svg>
+    <span class="orb" style="left:${(ox / 350 * 100).toFixed(2)}%;top:${oy.toFixed(0)}px">${orb}</span>${extras}
+  </div><div class="sunlegend">${next ? `Next: <b>${esc(next.m.title)}</b> at ${fmt(next.h)}` : legend}</div>`;
 }
 
 // Blue card for the carousel on the home screen.
