@@ -252,36 +252,42 @@ async function renderHome() {
 async function homeMenu(tab = S.menuTab || 'voices') {
   S.menuTab = tab;
   const voices = await db.listVoices();
-  let usage = '';
-  try { const e = await navigator.storage.estimate(); usage = `${(e.usage / 1e6).toFixed(0)} MB`; } catch {}
+  voices.sort((x, y) => (y.me ? 1 : 0) - (x.me ? 1 : 0));
+  let usage = 0;
+  try { usage = (await navigator.storage.estimate()).usage || 0; } catch {}
+  const I = MI;
+  const bars = (n) => `<span class="vmeter">${[0, 1, 2, 3, 4].map((k) => `<i class="${k < Math.min(n, 5) ? 'on' : ''}"></i>`).join('')}</span>`;
+  const toggle = (k, label, sub = '') => `<label class="mrow"><span class="mic2 ${k}">${I[k]}</span><span class="mtx"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span><input type="checkbox" class="mtog" data-set="${k}" ${settings[k] ? 'checked' : ''}></label>`;
+  const pick = (k, icon, label, opts, val) => `<label class="mrow"><span class="mic2 ${icon}">${I[icon]}</span><span class="mtx"><b>${label}</b></span><span class="mval">${esc((opts.find(([v]) => String(v) === String(val)) || opts[0])[1].replace(/ \(.*/, ''))}</span><span class="mchev">›</span><select data-set="${k}" class="mpick">${opts.map(([v, l]) => `<option value="${v}" ${String(v) === String(val) ? 'selected' : ''}>${l}</option>`).join('')}</select></label>`;
+  const link = (act, icon, label, sub = '', right = '') => `<button class="mrow" data-act="${act}"><span class="mic2 ${icon}">${I[icon]}</span><span class="mtx"><b>${label}</b>${sub}</span>${right}<span class="mchev">›</span></button>`;
+  const group = (title, rows) => `<div class="mgtitle">${title}</div><div class="mgroup">${rows.join('')}</div>`;
+  const ss = syncState();
   const body = tab === 'voices' ? `
-    <div class="card">
-      <p class="small dim" style="font-weight:400">Saved voices are recognised and named automatically in every new meeting. They are stored only on this phone.</p>
-      ${voices.map((v) => `<div class="vrow"><div><b>${esc(v.name)}${v.me ? ' <span class="badge">me</span>' : ''}</b><span class="small dim">${v.n || 1} sample${(v.n || 1) > 1 ? 's' : ''}</span></div><div class="vbtns"><button class="ghost" data-act="voicerename" data-id="${v.id}">Rename</button><button class="ghost" data-act="voicecheck" data-id="${v.id}">Check</button><button class="ghost" data-act="voicedel" data-id="${v.id}">Remove</button></div></div>`).join('')}
-      <button class="wide primary" data-act="voiceme">${voices.some((v) => v.me) ? 'Improve my voice with another sample' : 'Add my voice (15 seconds)'}</button>
-      <p class="small dim" style="font-weight:400">Tap Check to listen to a few clips and confirm whether they are that person. Each answer makes the recognition more exact.</p>
-      <p class="small dim" style="font-weight:400">To add someone else: open a transcript, tap their name, type who it is and choose Remember this voice.</p>
-      <select data-set="voices"><option value="1" ${settings.voices ? 'selected' : ''}>Recognise saved voices: on</option><option value="0" ${settings.voices ? '' : 'selected'}>Recognise saved voices: off</option></select>
-    </div>` : `
-    <div class="card">
-      <p class="small dim">Transcription quality</p>
-      <select data-set="model">${MODELS.map(([v, l]) => `<option value="${v}" ${settings.model === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <p class="small dim">Meeting language</p>
-      <select data-set="language">${LANGS.map(([v, l]) => `<option value="${v}" ${settings.language === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <p class="small dim">Speaker detection</p>
-      <select data-set="neural"><option value="0" ${settings.neural ? '' : 'selected'}>Basic (instant, no download)</option><option value="1" ${settings.neural ? 'selected' : ''}>Better (voice model, ~100 MB download)</option></select>
-      <p class="small dim">Processor</p>
-      <select data-set="gpu"><option value="1" ${settings.gpu ? 'selected' : ''}>Automatic (graphics chip when available, faster)</option><option value="0" ${settings.gpu ? '' : 'selected'}>Compatibility (slower, use if transcription fails)</option></select>
-      <p class="small dim">Speed</p>
-      <select data-set="coi"><option value="1" ${settings.coi ? 'selected' : ''}>Multi-core (faster)</option><option value="0" ${settings.coi ? '' : 'selected'}>Single-core (use if transcription fails)</option></select>
-      <p class="small dim">${self.crossOriginIsolated ? 'Multi-core is active.' : settings.coi ? 'Multi-core starts after the app reloads once.' : ''}</p>
-      <p class="small dim" style="font-weight:400">Everything is processed and stored on this phone. Models are downloaded once, then work offline.</p>
-      <button class="wide" data-act="storage">Storage${usage ? `: ${usage} in total, models included` : ''}. See what takes space</button>
-      <button class="wide" data-act="syncsheet">${syncLabel()}</button>
-      <button class="wide" data-act="backup">Back up or restore my meetings</button>
-    </div>`;
-  sheet(`<h2>Menu</h2><div class="tabs menutabs"><button class="${tab === 'voices' ? 'on' : ''}" data-act="menutab" data-tab="voices">Voices${voices.length ? ` (${voices.length})` : ''}</button><button class="${tab === 'settings' ? 'on' : ''}" data-act="menutab" data-tab="settings">Settings</button></div>${body}`);
+    <label class="mcardrow"><span class="mtx"><b>Recognise saved voices</b><small>Names people automatically in new meetings</small></span><input type="checkbox" class="mtog" data-set="voices" ${settings.voices ? 'checked' : ''}></label>
+    ${voices.map((v, i) => `<div class="vcard${v.me ? ' me' : ''}" style="--vc:${VCOL[i % VCOL.length][0]};--vt:${VCOL[i % VCOL.length][1]}">
+      <div class="vtop"><span class="vav">${esc((v.name || '?').trim().charAt(0).toUpperCase())}</span><span><b>${esc(v.name)}${v.me ? ' · you' : ''}</b><span class="vsub">${bars(v.n || 1)} ${v.n || 1} sample${(v.n || 1) > 1 ? 's' : ''}</span></span></div>
+      <div class="vbtns"><button data-act="voicerename" data-id="${v.id}">${I.pen}Rename</button><button data-act="voicecheck" data-id="${v.id}">${I.ear}Check</button><button class="del" data-act="voicedel" data-id="${v.id}">${I.bin}Remove</button></div></div>`).join('')}
+    <div class="vadd">+ Add someone: open a transcript, tap their name, type who it is and choose Remember this voice</div>
+    <button class="vme" data-act="voiceme">${ICON.mic}${voices.some((v) => v.me) ? 'Improve my voice (15 s)' : 'Add my voice (15 s)'}</button>
+    <p class="small dim mnote">Tap Check to listen to a few clips and confirm whether they are that person. Each answer makes recognition more exact. Voices are stored only on your devices.</p>` : `
+    ${group('TRANSCRIPTION', [pick('model', 'wave', 'Quality', MODELS, settings.model), pick('language', 'globe', 'Language', LANGS, settings.language), pick('neural', 'ppl', 'Speaker detection', [['0', 'Basic (instant, no download)'], ['1', 'Better (voice model, ~100 MB download)']], settings.neural ? '1' : '0')])}
+    ${group('PERFORMANCE', [toggle('gpu', 'Use graphics chip', 'Faster. Turn off if transcription fails'), toggle('coi', 'Multi-core', self.crossOriginIsolated ? 'Active' : settings.coi ? 'Starts after the app reloads once' : 'Turn off if transcription fails')])}
+    ${group('YOUR DATA', [link('storage', 'disk', 'Storage', usage ? `<small>${(usage / 1e6).toFixed(0)} MB in total, models included</small>` : ''),
+      link('syncsheet', 'cloud', 'Google Drive', ss.on ? `<small>${ss.error ? 'Needs attention' : ss.last ? `Synced ${ago(ss.last)}` : 'On'}</small>` : '<small>Sync between your devices</small>', `<span class="mstat ${ss.on ? (ss.error ? 'warn' : 'on') : ''}">${ss.on ? (ss.error ? '● Check' : '● On') : 'Off'}</span>`),
+      link('backup', 'box', 'Back up or restore')])}
+    <p class="small dim mnote">Everything is processed on this phone. Models are downloaded once, then work offline.</p>`;
+  sheet(`<h2>Menu</h2><div class="tabs menutabs"><button class="${tab === 'voices' ? 'on' : ''}" data-act="menutab" data-tab="voices">Voices${voices.length ? ` (${voices.length})` : ''}</button><button class="${tab === 'settings' ? 'on' : ''}" data-act="menutab" data-tab="settings">Settings</button></div><div class="menubody">${body}</div>`);
 }
+const VCOL = [['#D7F2EC', '#0E8A7C'], ['#FDEFD0', '#C98A0B'], ['#FBE0EE', '#B5236B'], ['#E6E0FA', '#6A4BC4'], ['#E0EEFD', '#1F55D6'], ['#FFE3DC', '#D9502F']];
+const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const MI = {
+  pen: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/>'), ear: svg('<path d="M7 9a5 5 0 0 1 10 0c0 4-4 4-4 8a3 3 0 0 1-6 0"/><path d="M10 10a2 2 0 0 1 4 0"/>'), bin: svg('<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>'),
+  wave: svg('<path d="M4 12h2M8 8v8M12 5v14M16 8v8M20 12h-2"/>'), globe: svg('<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17"/>'),
+  ppl: svg('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/>'),
+  gpu: svg('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>'), coi: svg('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'),
+  disk: svg('<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>'), cloud: svg('<path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z"/>'),
+  box: svg('<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>'),
+};
 
 // Home-screen app on iPhone: Google sign-in lasts an hour and renewing it needs a tap, so offer one on Home.
 function syncPill() {
@@ -1531,7 +1537,8 @@ document.addEventListener('input', (e) => { if (e.target.id === 'mfilter') { S.m
 document.addEventListener('change', (e) => {
   if (e.target.dataset?.syncaudio) return actions.syncaudio(e.target);
   const k = e.target.dataset?.set; if (!k) return;
-  settings[k] = k === 'neural' || k === 'gpu' || k === 'coi' || k === 'voices' ? e.target.value === '1' : e.target.value; saveSettings();
+  settings[k] = e.target.type === 'checkbox' ? e.target.checked : k === 'neural' || k === 'gpu' || k === 'coi' || k === 'voices' ? e.target.value === '1' : e.target.value; saveSettings();
+  if (e.target.classList.contains('mpick')) homeMenu('settings');
   if (k === 'coi') registerSW(true);
 });
 
