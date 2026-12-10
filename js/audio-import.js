@@ -7,7 +7,8 @@ const CHUNK = SR * 5;
 const FREQS = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 
 class Writer {
-  constructor(m) { this.m = m; m.chunkOffsets = []; m.samples = 0; this.buf = new Int16Array(CHUNK); this.n = 0; }
+  constructor(m) { this.m = m; if (!m._append) { m.chunkOffsets = []; m.samples = 0; } // _append: add this file after the audio already there
+    this.buf = new Int16Array(CHUNK); this.n = 0; }
   async push(f32) {
     for (let i = 0; i < f32.length; i++) {
       const v = Math.max(-1, Math.min(1, f32[i]));
@@ -235,8 +236,10 @@ export async function importAudioFile(m, file, onProgress = () => {}) {
   let info = null;
   try { info = await parseMp4(file); } catch (e) { if (/not supported|no audio/.test(e.message)) throw e; }
   const tsrp = (info && info.tsrp) || null;
-  if (info && info.created) m.fileCreated = info.created;
-  if (file.lastModified) m.fileModified = file.lastModified;
+  if (!m._append) {
+    if (info && info.created) m.fileCreated = info.created;
+    if (file.lastModified) m.fileModified = file.lastModified;
+  }
   if (info && info.n > 0) {
     try { if (await importMp4WebCodecs(m, file, info, onProgress)) return tsrp; } catch (e) { console.warn('WebCodecs import failed, using fallback', e); }
     await importMp4(m, file, info, onProgress);

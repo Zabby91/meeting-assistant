@@ -52,7 +52,16 @@ export async function photoTime(file) {
 // When did the recording start? We may know it exactly (recorded in the app), or have one or two candidates
 // from an imported file. Pick the candidate that puts the most photos inside the recording.
 export function placePhotos(m, times) {
-  const dur = m.duration * 1000;
+  // Recorded in the app in one or more sittings: each part knows when it started.
+  if ((m.parts || []).length && m.parts.every((p) => p.wall)) {
+    const ps = m.parts, secs = [], ok = [];
+    for (const t of times) {
+      let i = 0; while (i + 1 < ps.length && ps[i + 1].wall <= t) i++;
+      const end = i + 1 < ps.length ? ps[i + 1].at : m.duration, s = ps[i].at + (t - ps[i].wall) / 1000;
+      ok.push(s >= ps[i].at - 30 && s <= end + 30); secs.push(Math.max(ps[i].at, Math.min(end, s)));
+    }
+    return { start: ps[0].wall, inside: ok.filter(Boolean).length, secs };
+  }
   const cands = [];
   if (m.recStartedAt) cands.push(m.recStartedAt);
   if (m.fileCreated) { cands.push(m.fileCreated); cands.push(m.fileCreated - dur); } // file stamped at the start, or at the end

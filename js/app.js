@@ -2,6 +2,7 @@ import { db, buildWav, readPcm, SR } from './db.js';
 import { Recorder, wake, captureSnippet } from './recorder.js';
 import { importAudioFile } from './audio-import.js';
 import { photoTime, placePhotos } from './photo-import.js';
+import { autoTitle, titleFromReply } from './title.js';
 import { listModels, deleteModels, meetingSizes, deleteOrphans } from './storage.js';
 import { wordsFromTsrp, segmentsFromWords, alignPastedText } from './transcript-import.js';
 import { transcribeMeeting, resetWorker, asrModel } from './transcribe.js';
@@ -384,6 +385,7 @@ function tabRecord() {
          <p class="small dim center">Runs on the phone, no internet needed after the first model download. Plug in for long meetings.</p>
          <button class="wide" data-act="pastetranscript">Paste a transcript I already have</button>`}
     ${m.lastError ? `<div class="warn">Last attempt failed: ${esc(m.lastError)}</div>` : ''}
+    ${S.job ? '' : `<button class="wide" data-act="addmore">Add more recording</button>`}
     <button class="wide" data-act="addphotos">Add slide photos or screenshots</button>
     ${!deck ? `<button class="wide" data-act="deck">Import deck (PDF / PPTX)</button>` : ''}`;
 }
@@ -476,12 +478,26 @@ function tick() {
   }
 }
 
+// Once audio is added after an imported file, the original file no longer covers the whole meeting: play from the app's own copy.
+async function dropOriginal(m) {
+  if (!m.origAudio) return;
+  try { await db.deleteBlob(m.origAudio); } catch {}
+  delete m.origAudio; delete m.origBytes;
+}
 async function startRec() {
   const m = S.m;
   m.chunkOffsets = m.chunkOffsets || []; m.samples = m.samples || 0; m.marks = m.marks || [];
+  if (m.textOnly) return toast('The audio of this meeting was removed. Start a new meeting instead.');
+  if (S.job) return toast('Wait for processing to finish first');
+  const more = m.samples > 0;
+  if (more) { closeSheet(); unloadAudio(); }
   const rec = new Recorder(m, tick);
   try { await rec.start(); } catch (e) { toast('Microphone not available: ' + e.message, 5000); return; }
   if (!m.recStartedAt) m.recStartedAt = Date.now();
+  // each sitting remembers where it starts in the audio and on the clock (used to place photos by time)
+  if (!(m.parts || []).length) m.parts = more ? [{ at: 0, wall: m.origAudio || m.fileCreated ? 0 : m.recStartedAt || 0 }] : [];
+  if (more) { await dropOriginal(m); rememberSpeakers(m); }
+  m.parts.push({ at: m.samples / SR, wall: Date.now() });
   S.rec = rec; S.curSlide = 0; S.tickT = setInterval(tick, 1000); m.status = 'recording'; await save();
   try { navigator.storage.persist?.(); } catch {}
   render();
@@ -494,7 +510,7 @@ async function stopRec() {
   S.m.status = 'recorded'; await save();
   fx.saved(S.m.title);
   clearInterval(S.tickT);
-  render(); ensureAudio(true);
+  unloadAudio(); render(); ensureAudio(true);
   if (S.m.samples > SR) processMeeting();
 }
 
@@ -577,6 +593,23 @@ $('#file-photo').onchange = async (e) => {
 };
 
 // ---- processing ---------------------------------------------------------------
+// When audio is added to a meeting, speakers are detected again over the whole thing. Keep who-said-what for the lines
+// that were already there (including manual fixes), and give the new lines the matching earlier speaker where voices agree.
+function rememberSpeakers(m) { if ((m.segments || []).length && !m.keepSpk) { m.keepSpk = {}; for (const s of m.segments) m.keepSpk[s.id] = s.spk; m.keepNames = { ...(m.speakers || {}) }; } }
+function restoreSpeakers(m) {
+  const keep = m.keepSpk; if (!keep) return;
+  const votes = {};
+  for (const s of m.segments) if (keep[s.id] !== undefined) { const v = (votes[s.spk] = votes[s.spk] || {}); v[keep[s.id]] = (v[keep[s.id]] || 0) + (s.end - s.start); }
+  let next = Math.max(-1, ...Object.values(keep)) + 1;
+  const map = {}, names = { ...(m.keepNames || {}) };
+  for (const s of m.segments) {
+    if (keep[s.id] !== undefined) { s.spk = keep[s.id]; continue; }
+    if (map[s.spk] === undefined) { const v = votes[s.spk]; map[s.spk] = v ? +Object.keys(v).sort((a, b) => v[b] - v[a])[0] : next++; }
+    s.spk = map[s.spk];
+    if (!names[s.spk]) names[s.spk] = 'Speaker ' + (s.spk + 1);
+  }
+  m.speakers = names; delete m.keepSpk; delete m.keepNames; delete m.spkVecs;
+}
 async function processMeeting() {
   const m = S.m; if (S.job) return;
   const job = (S.job = { phase: 'download', pct: 0, stop: false, id: m.id });
@@ -590,13 +623,16 @@ async function processMeeting() {
     const ok = await transcribeMeeting(m, settings, upd, () => job.stop);
     if (ok) {
       upd({ phase: 'speakers', pct: 0 });
-      await detectSpeakers(m, { count: m.speakerCount || 0, neural: settings.neural }, upd);
+      await detectSpeakers(m, { count: m.keepSpk ? 0 : m.speakerCount || 0, neural: settings.neural }, upd);
+      restoreSpeakers(m);
       if (await recognise(m, upd)) {
         try { const vs = (await db.listVoices()).filter((v) => !v.me).map((v) => v.name); fx.hello([...new Set(Object.values(m.speakers || {}))].filter((n) => vs.includes(n))); } catch {}
       }
       upd({ phase: 'link', pct: 1 });
       linkSlides(m);
       m.status = 'ready';
+      // name the meeting from what was said, unless the user named it
+      if (!m.titleManual && m.titleFrom !== 'claude') { const t = autoTitle(m); if (t) { m.title = t; m.titleFrom = 'auto'; } }
       await db.putMeeting(m);
     }
   } catch (e) {
@@ -662,7 +698,7 @@ const actions = {
   rename() {
     sheet(`<h2>Meeting name</h2><input type="text" id="nm" value="${esc(S.m.title)}"><button class="primary wide" data-act="rename2">Save</button>`);
   },
-  async rename2() { const v = $('#nm').value.trim(); if (v) { S.m.title = v; await save(); } closeSheet(); render(); },
+  async rename2() { const v = $('#nm').value.trim(); if (v) { S.m.title = v; S.m.titleManual = true; await save(); } closeSheet(); render(); },
   // What takes space on the phone, with a way to free it.
   async storage() {
     sheet('<h2>Storage</h2><p class="small dim">Measuring…</p>');
@@ -753,7 +789,16 @@ const actions = {
   snap: openCamera,
   'slide+'() { stepSlide(1); }, 'slide-'() { stepSlide(-1); },
   deck() { $('#file-deck').click(); },
-  audiofile() { $('#file-audio').click(); },
+  audiofile() { S.appendFile = false; $('#file-audio').click(); },
+  addmore() {
+    const m = S.m;
+    sheet(`<h2>Add more recording</h2>
+      <p class="small dim">The new audio is added after the ${fmtTime(m.duration)} already in this meeting. Your transcript, speaker names, tasks and slides stay, and only the new part is transcribed.</p>
+      <button class="primary wide" data-act="rec">Record more now</button>
+      <button class="wide" data-act="audiomore">Add another audio file</button>
+      <button class="ghost wide" data-act="closesheet">Cancel</button>`);
+  },
+  audiomore() { closeSheet(); S.appendFile = true; $('#file-audio').click(); },
   async sample() {
     toast('Downloading sample…', 30000);
     const r = await fetch('https://huggingface.co/datasets/Xenova/transformers.js-docs/resolve/main/jfk.wav');
@@ -892,6 +937,7 @@ const actions = {
     const tasks = parseReply(txt, S.m);
     if (!tasks.length) { S.m.tasks = prev; return toast('Could not find tasks in that text. Copy Claude\'s whole reply and try again.', 4500); }
     if (prev.length && !confirm(`Replace the current ${prev.length} tasks with ${tasks.length} new ones?`)) { S.m.tasks = prev; return; }
+    const ct = titleFromReply(txt); if (ct && !S.m.titleManual) { S.m.title = ct; S.m.titleFrom = 'claude'; }
     S.m.tasks = tasks; await save(); toast(tasks.length + ' tasks created'); render(); window.scrollTo(0, 0);
   },
   async toggle(el) { const t = S.m.tasks.find((x) => x.id == el.dataset.id); t.done = el.checked; await save(); el.closest('.task').classList.toggle('done', t.done); },
@@ -1009,9 +1055,35 @@ $('#file-deck').onchange = async (e) => {
   } catch (err) { console.error(err); toast('Could not read that file: ' + err.message, 5000); }
   if (S.m === m) render();
 };
+// A second (third…) audio file for the same meeting, added after what is already there.
+async function appendFile(m, f) {
+  if (S.job) return toast('Wait for processing to finish first');
+  const before = m.samples, hadAll = (m.transcribedSamples || 0) >= before && (m.segments || []).length > 0;
+  try {
+    await wake.on(); unloadAudio();
+    if (!(m.parts || []).length) m.parts = [{ at: 0, wall: m.origAudio || m.fileCreated ? 0 : m.recStartedAt || 0 }];
+    await dropOriginal(m); rememberSpeakers(m);
+    m._append = true;
+    let tsrp; try { tsrp = await importAudioFile(m, f, (s) => toast(s, 120000)); } finally { delete m._append; }
+    m.parts.push({ at: before / SR, wall: 0 });
+    const off = before / SR;
+    const segs = tsrp ? segmentsFromWords(wordsFromTsrp(tsrp)).filter((x) => x.start < m.duration - off + 1) : [];
+    if (hadAll && segs.length && segs.reduce((n, x) => n + x.text.length, 0) > 20) {
+      let id = m.segments.reduce((n, x) => Math.max(n, +x.id || 0), 0);
+      for (const x of segs) m.segments.push({ ...x, id: ++id, start: x.start + off, end: x.end + off });
+      m.transcribedSamples = m.samples;
+      toast(`Added ${fmtTime(m.duration - off)} with its Voice Memos transcript. Detecting speakers…`, 5000);
+    } else toast(`Added ${fmtTime(m.duration - off)} of audio`, 3000);
+    m.status = 'recorded'; await db.putMeeting(m);
+    render(); ensureAudio(true);
+    processMeeting();
+  } catch (err) { console.error(err); delete m._append; await db.putMeeting(m); wake.off(); render(); toast('Could not add that audio file: ' + (err?.message || err), 5000); }
+}
 $('#file-audio').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   const m = S.m;
+  const append = !!S.appendFile && m.samples > 0 && !m.textOnly; S.appendFile = false;
+  if (append) return appendFile(m, f);
   try {
     await wake.on();
     const tsrp = await importAudioFile(m, f, (s) => toast(s, 120000));

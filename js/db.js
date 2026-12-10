@@ -58,6 +58,7 @@ export const db = {
     const buf = await blob.arrayBuffer();
     return wrap((await store('blobs', 'readwrite')).put({ type: blob.type, buf }, key));
   },
+  async deleteBlob(key) { return wrap((await store('blobs', 'readwrite')).delete(key)); },
   async getBlob(key) {
     const v = await wrap((await store('blobs')).get(key));
     if (!v) return null;

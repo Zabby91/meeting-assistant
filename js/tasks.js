@@ -25,7 +25,10 @@ export function buildPrompt(m) {
   L.push('');
   L.push('Each transcript line looks like: [hh:mm:ss] Speaker {slide N}: text. The {slide N} tag is the slide the app believes was on screen; it can be wrong or missing, so use what people actually say to decide which slide a task is about.');
   L.push('');
-  L.push('Reply with ONLY a JSON array in a ```json code block, with no text before or after. One object per task:');
+  L.push('Reply with ONLY a JSON object in a ```json code block, with no text before or after, shaped like this:');
+  L.push('{"title": "a short name for this meeting, 3 to 6 words, about its main topic", "tasks": [ ...one object per task... ]}');
+  L.push('');
+  L.push('Each task object:');
   L.push('{"task": "clear instruction, starting with a verb", "slide": 7, "time": "00:12:34", "owner": "who should do it, or null", "requested_by": "speaker name or null", "quote": "a few words actually said"}');
   L.push('');
   L.push('Rules:');
@@ -33,7 +36,8 @@ export function buildPrompt(m) {
   L.push('- "slide" is the slide number the task is about, or null if it is not about a slide.');
   L.push('- One task per distinct change. Do not merge changes to different slides.');
   L.push('- The transcript was made by automatic speech recognition, so fix obvious mis-hearings using the slide text.');
-  L.push('- Write the tasks in the language of the meeting.');
+  L.push('- Write the tasks and the title in the language of the meeting.');
+  L.push('- The title must come before the tasks in the JSON, and must not be a date or the word "meeting" alone.');
   L.push('');
   if (slides.length) {
     L.push('=== SLIDES ===');
