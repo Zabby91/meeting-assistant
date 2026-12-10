@@ -243,7 +243,7 @@ async function renderHome() {
       <button class="stat teal" data-act="allmeetings"><big>${S.list.length}</big><span>meeting${S.list.length === 1 ? '' : 's'}${mSize ? ' · ' + mSize : ''} ›</span></button>
     </div>
     ${S.list.length ? '<div class="sechead">Recent</div><p class="small dim" style="margin:-4px 0 6px;font-weight:400">Swipe a meeting to the left to delete it.</p>' : ''}
-    ${S.list.slice(0, 5).map(meetingRow).join('') || '<p class="dim center" style="margin-top:28px">No meetings yet. Tap Start a meeting.</p>'}
+    ${S.list.slice(0, 5).map(meetingRow).join('') || '<p class="dim center" style="margin-top:28px">No meetings yet. Tap the microphone to start one.</p>'}
     ${S.list.length > 5 ? `<button class="wide" data-act="allmeetings">See all ${S.list.length} meetings</button>` : ''}
     <div class="micdock"><button class="micbig" data-act="new" aria-label="Start recording">${ICON.mic}</button></div></div>`;
 }
@@ -297,7 +297,7 @@ function syncPill() {
 }
 function syncLabel() {
   const s = syncState();
-  if (!s.on) return 'Sync with Google Drive: off';
+  if (!s.on || !s.signedInOnce) return 'Sync with Google Drive: off';
   if (s.error) return 'Sync with Google Drive: needs attention';
   return `Sync with Google Drive: on${s.last ? `, last ${ago(s.last)}` : ''}`;
 }
@@ -373,10 +373,12 @@ function sunPath(list) {
   </div><div class="sunlegend">${next ? `Next: <b>${esc(next.m.title)}</b> at ${fmt(next.h)}` : legend}</div>`;
 }
 
+// A meeting prepared ahead shows when it is planned for; a recorded one shows when it was recorded.
+const mWhen = (m) => { const t = !m.samples && !(m.segments || []).length && m.when ? new Date(m.when).getTime() : NaN; return new Date(isNaN(t) ? m.createdAt : t); };
 // Blue card for the carousel on the home screen.
 function mcard(m, i) {
   const nOpen = (m.tasks || []).filter((t) => !t.done).length;
-  const when = new Date(m.createdAt);
+  const when = mWhen(m);
   const day = when.toDateString() === new Date().toDateString() ? when.toLocaleTimeString([], { timeStyle: 'short' }) : when.toLocaleDateString([], { day: 'numeric', month: 'short' });
   const bars = [20, 36, 52, 28, 44, 18, 34].map((h) => `<i style="height:${h}px"></i>`).join('');
   const n = nOpen ? `<big>${nOpen}</big> / open task${nOpen === 1 ? '' : 's'}` : m.segments?.length ? 'Transcribed' : m.duration ? 'Not transcribed yet' : (m.attendees || []).length ? `Ready · ${m.attendees.length} ${m.attendees.length === 1 ? 'person' : 'people'}` : 'Ready to record';
@@ -384,15 +386,15 @@ function mcard(m, i) {
     <span class="bars" aria-hidden="true">${bars}</span><span><b>${esc(m.title)}</b><span class="n" style="display:block">${n}</span></span></button>`;
 }
 function dtile(m) {
-  const d = new Date(m.createdAt), today = d.toDateString() === new Date().toDateString();
+  const d = mWhen(m), today = d.toDateString() === new Date().toDateString();
   const k = [...String(m.id)].reduce((a, c) => a + c.charCodeAt(0), 0) % 3;
-  const label = today ? d.toLocaleTimeString([], { timeStyle: 'short' }) : (Date.now() - d < 6 * 864e5 ? d.toLocaleDateString([], { weekday: 'short' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' }));
+  const label = today ? d.toLocaleTimeString([], { timeStyle: 'short' }) : (Math.abs(Date.now() - d) < 6 * 864e5 ? d.toLocaleDateString([], { weekday: 'short' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' }));
   return `<span class="dtile t${k}">${esc(label)}</span>`;
 }
 function meetingRow(m) {
   const ids = Object.keys(m.speakers || {}).map(Number).slice(0, 3);
   const nOpen = (m.tasks || []).filter((t) => !t.done).length;
-  const when = new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  const when = mWhen(m).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const info = [when, m.duration ? fmtTime(m.duration) : 'not recorded', m.tasks?.length ? `${nOpen} open task${nOpen === 1 ? '' : 's'}` : m.segments?.length ? 'transcribed' : ''].filter(Boolean).join(' · ');
   return `<button class="meeting" data-act="open" data-id="${m.id}">${dtile(m)}<span class="grow"><b>${esc(m.title)}</b><span class="dim">${info}</span></span>
     ${ids.length ? `<span class="avs">${ids.map((i) => avatar(m, i)).join('')}</span>` : ''}</button>`;
@@ -482,7 +484,7 @@ async function renderAllTasks() {
   app.innerHTML = `<div class="page alltasks">
     <div class="athero">
       <div class="row"><button class="iconbtn" data-act="home" aria-label="Back">${ICON.back}</button></div>
-      <div class="atcount"><big>${open}</big><span>open task${open === 1 ? '' : 's'}<small>${nMeet ? `from ${nMeet} meeting${nMeet === 1 ? '' : 's'}` : ''}${done ? ` · ${done} done` : ''}</small></span></div>
+      <div class="atcount"><big>${open}</big><span>open task${open === 1 ? '' : 's'}<small>${[nMeet ? `from ${nMeet} meeting${nMeet === 1 ? '' : 's'}` : '', done ? `${done} done` : ''].filter(Boolean).join(' · ')}</small></span></div>
       ${viewSwitch(v)}
     </div>
     ${body || `<p class="dim center" style="margin-top:40px">${done ? 'Everything is done.' : 'No tasks yet. They appear here once a meeting has a to-do list.'}</p>`}
@@ -938,7 +940,7 @@ async function processMeeting() {
     }
   } catch (e) {
     console.error(e); m.lastError = job.stop ? null : e.message;
-    if (self.crossOriginIsolated && !job.stop) m.lastError += '. If this keeps happening, go to Settings on the home screen and set Speed to Single-core.';
+    if (self.crossOriginIsolated && !job.stop && navigator.onLine !== false) m.lastError += '. If this keeps happening, go to Settings on the home screen and set Speed to Single-core.';
     await db.putMeeting(m); resetWorker();
   }
   document.removeEventListener('visibilitychange', vis);

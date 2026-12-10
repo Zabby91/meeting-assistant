@@ -115,6 +115,7 @@ export function linkSlides(m) {
   }
   segs.forEach((s) => { if (s.slideManual && valid(s.slide)) ev.push({ t: s.start, slide: s.slide, src: 'manual' }); });
   ev.sort((a, b) => a.t - b.t);
+  const photoOnly = !deck && photoNo > 0;
 
   // text index for matching (deck with text only)
   let idf = null, slideTok = null;
@@ -145,7 +146,8 @@ export function linkSlides(m) {
     // spoken cues
     let m1, abs = null; RE_ABS.lastIndex = 0;
     while ((m1 = RE_ABS.exec(s.text))) { const n = /^\d/.test(m1[1]) ? +m1[1] : NUMW[m1[1].toLowerCase()]; if (valid(n)) abs = n; }
-    if (abs) { cur = abs; curSrc = 'spoken'; }
+    if (photoOnly) { /* photos are numbered in the order taken, not by deck slide number: only the photos decide */ }
+    else if (abs) { cur = abs; curSrc = 'spoken'; }
     else if (RE_NEXT.test(s.text) && cur && valid(cur + 1)) { cur += 1; curSrc = 'spoken'; }
     else if (RE_PREV.test(s.text) && cur && valid(cur - 1)) { cur -= 1; curSrc = 'spoken'; }
     else if (deck && s.start - lastExplicitT > 45 && (curSrc === null || curSrc === 'text' || curSrc === 'spoken')) {
