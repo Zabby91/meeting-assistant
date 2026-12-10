@@ -184,6 +184,8 @@ async function renderHome() {
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   let usage = '';
   try { const e = await navigator.storage.estimate(); usage = `${(e.usage / 1e6).toFixed(0)} MB`; } catch {}
+  const mBytes = S.list.reduce((n, m) => n + (m.textOnly ? 0 : (m.samples || 0) * 2 + (m.origBytes || 0)) + (m.marks || []).filter((k) => k.img).length * 3e5, 0);
+  const mSize = mBytes >= 1e9 ? (mBytes / 1e9).toFixed(1) + ' GB' : mBytes >= 5e5 ? Math.round(mBytes / 1e6) + ' MB' : '';
   const voices = await db.listVoices();
   if (S.view !== 'home') return; // the user already moved on while this was loading
   const open = S.list.reduce((n, m) => n + (m.tasks || []).filter((t) => !t.done).length, 0);
@@ -195,7 +197,7 @@ async function renderHome() {
     <button class="hero" data-act="new"><span class="grow"><b>Start a meeting</b><span class="sub">Everything stays on your phone</span></span><span class="mic">${ICON.mic}</span></button>
     <div class="stats">
       <button class="stat" data-act="alltasks"><big>${open}</big><span>open task${open === 1 ? '' : 's'} ›</span></button>
-      <button class="stat teal" data-act="allmeetings"><big>${S.list.length}</big><span>meeting${S.list.length === 1 ? '' : 's'}${usage ? ' · ' + usage : ''} ›</span></button>
+      <button class="stat teal" data-act="allmeetings"><big>${S.list.length}</big><span>meeting${S.list.length === 1 ? '' : 's'}${mSize ? ' · ' + mSize : ''} ›</span></button>
     </div>
     ${S.list.length ? '<div class="sechead">Recent</div><p class="small dim" style="margin:-4px 0 6px;font-weight:400">Swipe a meeting to the left to delete it.</p>' : ''}
     ${S.list.slice(0, 5).map(meetingRow).join('') || '<p class="dim center" style="margin-top:28px">No meetings yet. Tap Start a meeting.</p>'}
@@ -222,8 +224,8 @@ async function renderHome() {
       <p class="small dim">Speed</p>
       <select data-set="coi"><option value="1" ${settings.coi ? 'selected' : ''}>Multi-core (faster)</option><option value="0" ${settings.coi ? '' : 'selected'}>Single-core (use if transcription fails)</option></select>
       <p class="small dim">${self.crossOriginIsolated ? 'Multi-core is active.' : settings.coi ? 'Multi-core starts after the app reloads once.' : ''}</p>
-      <p class="small dim" style="font-weight:400">Everything is processed and stored on this phone. Models are downloaded once, then work offline.${usage ? ` ${usage} used.` : ''}</p>
-      <button class="wide" data-act="storage">Storage${usage ? `: ${usage} used` : ''}. See what takes space</button>
+      <p class="small dim" style="font-weight:400">Everything is processed and stored on this phone. Models are downloaded once, then work offline.</p>
+      <button class="wide" data-act="storage">Storage${usage ? `: ${usage} in total, models included` : ''}. See what takes space</button>
     </div></details></div>`;
 }
 
@@ -673,7 +675,7 @@ const actions = {
   async slim2() {
     const m = S.m; if (S.job && S.job.id === m.id) return toast('Wait for processing to finish first');
     unloadAudio(); await db.removeAudio(m.id);
-    m.textOnly = true; delete m.origAudio; await save(); closeSheet(); render(); toast('Audio removed, text kept');
+    m.textOnly = true; delete m.origAudio; delete m.origBytes; await save(); closeSheet(); render(); toast('Audio removed, text kept');
   },
   async voicecheck(el) {
     const v = (await db.listVoices()).find((x) => x.id === el.dataset.id); if (!v) return;
@@ -985,7 +987,7 @@ $('#file-audio').onchange = async (e) => {
   try {
     await wake.on();
     const tsrp = await importAudioFile(m, f, (s) => toast(s, 120000));
-    if (f.size < 400e6) { try { await db.putBlob(`${m.id}/orig`, f); m.origAudio = `${m.id}/orig`; await db.putMeeting(m); } catch (e) { console.warn('could not keep original file', e); } }
+    if (f.size < 400e6) { try { await db.putBlob(`${m.id}/orig`, f); m.origAudio = `${m.id}/orig`; m.origBytes = f.size; await db.putMeeting(m); } catch (e) { console.warn('could not keep original file', e); } }
     render(); ensureAudio(true);
     // A Voice Memos recording carries its own transcript with word timings: use it and skip Whisper.
     const segs = tsrp ? segmentsFromWords(wordsFromTsrp(tsrp)).filter((x) => x.start < m.duration + 1) : [];
