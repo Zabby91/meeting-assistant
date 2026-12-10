@@ -166,6 +166,9 @@ const ICON = {
   cam: '<svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
   dots: '<svg class="i" viewBox="0 0 24 24"><circle cx="8" cy="8" r="1.3"/><circle cx="16" cy="8" r="1.3"/><circle cx="8" cy="16" r="1.3"/><circle cx="16" cy="16" r="1.3"/></svg>',
   plus: '<svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  cal: '<svg class="i" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
+  doc: '<svg class="i" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg>',
+  people: '<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>',
   arrow: '<svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
 };
 const initials = (n) => { const w = String(n).trim().split(/\s+/); return /^Speaker$/i.test(w[0]) && w[1] ? 'S' + w[1] : (w[0][0] || '?').toUpperCase() + (w[1] ? w[1][0].toUpperCase() : ''); };
@@ -209,7 +212,7 @@ async function renderHome() {
     ${S.list.length ? '<div class="sechead">Recent</div><p class="small dim" style="margin:-4px 0 6px;font-weight:400">Swipe a meeting to the left to delete it.</p>' : ''}
     ${S.list.slice(0, 5).map(meetingRow).join('') || '<p class="dim center" style="margin-top:28px">No meetings yet. Tap Start a meeting.</p>'}
     ${S.list.length > 5 ? `<button class="wide" data-act="allmeetings">See all ${S.list.length} meetings</button>` : ''}
-    <button class="cta" data-act="new">Start recording<span class="sq">${ICON.arrow}</span></button></div>`;
+    <div class="micdock"><button class="micbig" data-act="new" aria-label="Start a meeting">${ICON.mic}</button><span class="lbl">Start a meeting</span></div></div>`;
 }
 
 // The four-dot menu on Home: Voices and Settings live here.
@@ -307,6 +310,7 @@ async function renderAllTasks() {
 
 function renderMeeting() {
   const m = S.m;
+  if (S.tab === 'record' && !S.rec && !m.samples && !(m.segments || []).length) return renderPrep(m);
   const nT = (m.tasks || []).filter((t) => !t.done).length;
   const tabs = [['record', 'Record'], ['transcript', 'Transcript'], ['slides', 'Slides'], ['tasks', 'Tasks' + (nT ? `<span class="badge">${nT}</span>` : '')]];
   const body = { record: tabRecord, transcript: tabTranscript, slides: tabSlides, tasks: tabTasks }[S.tab]();
@@ -322,6 +326,55 @@ function renderMeeting() {
   nowId = null;
   if (S.tab === 'transcript' && P.id === m.id) markNow();
 }
+
+// "Get ready" page for a meeting that has not been recorded yet (design option 2: blue header).
+const FOCUS = ['Slide feedback', 'Decisions', 'Follow-ups', 'Numbers to check'];
+function renderPrep(m) {
+  const deck = hasDeck(m), photos = deck && m.slides[0]?.source === 'prephoto';
+  const att = m.attendees || [];
+  const others = (S.voices || []).filter((v) => !v.me);
+  const whenTxt = m.when ? new Date(m.when).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Set a date';
+  const col = (n) => { let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 6; };
+  app.innerHTML = `<div class="page prep">
+    <div class="prephead">
+      <div class="row"><button class="iconbtn" data-act="home" aria-label="Back">${ICON.back}</button><span class="grow"></span>
+        <label class="when">${ICON.cal}<span>${esc(whenTxt)}</span><input type="datetime-local" data-field="when" value="${esc(m.when || '')}" aria-label="When is the meeting"></label>
+        <button class="iconbtn" data-act="menu" aria-label="More">${ICON.more}</button></div>
+      <div class="eyebrow">${m.planned ? 'Upcoming meeting' : 'New meeting'}</div>
+      <textarea class="ptitle" data-field="title" rows="1" placeholder="Meeting name" aria-label="Meeting name">${esc(m.title === 'Upcoming meeting' && !m.titleManual ? '' : m.title)}</textarea>
+      <div class="about"><label for="pabout">What it's about</label>
+        <textarea id="pabout" data-field="about" rows="3" placeholder="A sentence or two: the goal, the deck, what you need from it. Claude reads this when it writes your to-do list.">${esc(m.about || '')}</textarea></div>
+      <div class="focus">${FOCUS.map((f) => `<button class="${(m.focus || []).includes(f) ? 'on' : ''}" data-act="focus" data-f="${f}">${f}</button>`).join('')}</div>
+    </div>
+    <div class="preprows">
+      <div class="prow" id="prep-people">
+        <div class="row"><span class="avs">${att.length ? att.slice(0, 4).map((a) => `<span class="av c${col(a.name)}">${esc(initials(a.name))}</span>`).join('') : `<span class="pico">${ICON.people}</span>`}</span>
+          <span class="grow"><b>${att.length ? `${att.length} ${att.length === 1 ? 'person' : 'people'}` : "Who's coming"}</b><span class="small dim">${att.length ? esc(att.map((a) => a.name).join(', ')) : 'Optional. Helps recognise voices and names in the to-do list'}</span></span></div>
+        <div class="chips">${others.map((v) => `<button class="${att.some((a) => a.voiceId === v.id) ? 'on' : ''}" data-act="attvoice" data-id="${v.id}">${esc(v.name)}</button>`).join('')}${att.filter((a) => !a.voiceId).map((a) => `<button class="on" data-act="attdel" data-name="${esc(a.name)}">${esc(a.name)} ✕</button>`).join('')}</div>
+        <div class="row"><input type="text" id="attname" placeholder="Add a name" autocomplete="off"><button data-act="attadd">Add</button></div>
+      </div>
+      <div class="prow" id="prep-slides">
+        <div class="row"><span class="pico">${ICON.doc}</span><span class="grow"><b>${deck && !photos ? esc(m.deckName) : 'Deck'}</b><span class="small dim">${deck && !photos ? `${m.slides.length} slides loaded` : 'PDF works best, PPTX is text only'}</span></span><button class="link" data-act="deck">${deck && !photos ? 'Change' : 'Load'}</button></div>
+        <div class="row"><span class="pico dash">${ICON.cam}</span><span class="grow"><b>Slide photos</b><span class="small dim">${photos ? `${m.slides.length} photo${m.slides.length === 1 ? '' : 's'} taken` : 'Optional, or snap them during the meeting'}</span></span><button class="link" data-act="prephotos">Add</button></div>
+      </div>
+      <div class="prepmore"><button class="ghost" data-act="audiofile">Use an existing audio file</button><button class="ghost" data-act="sample">Try an 11-second sample</button></div>
+    </div>
+    <div class="micdock"><button class="micbig" data-act="rec" aria-label="Start recording">${ICON.mic}</button><span class="lbl">Start recording</span>${m.planned ? '<button class="later" data-act="home">Save for later</button>' : ''}</div>
+  </div>`;
+  hydrate();
+  app.querySelectorAll('.prep textarea').forEach(grow);
+}
+const grow = (t) => { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; };
+let prepT;
+document.addEventListener('input', (e) => {
+  const k = e.target.dataset?.field; if (!k || !S.m) return;
+  const v = e.target.value;
+  if (k === 'title') { S.m.title = v.trim() || (S.m.planned ? 'Upcoming meeting' : S.m.title); S.m.titleManual = !!v.trim(); }
+  else S.m[k] = v;
+  if (e.target.tagName === 'TEXTAREA') grow(e.target);
+  if (k === 'when') { const s = e.target.parentNode.querySelector('span'); if (s) s.textContent = v ? new Date(v).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Set a date'; }
+  clearTimeout(prepT); prepT = setTimeout(save, 400);
+});
 
 function jobHtml() {
   const j = S.job; if (!j) return '';
@@ -1012,6 +1065,7 @@ const actions = {
     if (!m.attendees.some((a) => a.name.toLowerCase() === name.toLowerCase())) m.attendees.push(v ? { name: v.name, voiceId: v.id } : { name });
     await save(); render();
   },
+  async focus(el) { const f = el.dataset.f, m = S.m; m.focus = (m.focus || []).includes(f) ? m.focus.filter((x) => x !== f) : [...(m.focus || []), f]; await save(); render(); },
   async attdel(el) { S.m.attendees = (S.m.attendees || []).filter((a) => a.name !== el.dataset.name); await save(); render(); },
   async snapslide(el) { const k = S.m.marks.find((x) => x.img && x.t == el.dataset.t); k.slide = +el.dataset.n; linkSlides(S.m); await save(); closeSheet(); render(); },
   async snapdel(el) { S.m.marks = S.m.marks.filter((x) => !(x.img && x.t == el.dataset.t)); linkSlides(S.m); await save(); closeSheet(); render(); },

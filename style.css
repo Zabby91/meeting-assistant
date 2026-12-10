@@ -237,3 +237,53 @@ button.stat { text-align: left; color: inherit; font: inherit; display: block; w
 #sheet-body .card { background: transparent; padding: 0; box-shadow: none; border: 0; }
 #sheet-body .menutabs.tabs button:not(.on) { background: none; }
 #sheet-body .menutabs.tabs button.on.on { background: var(--acc); color: #fff; }
+
+/* Big central microphone button (Home and Get ready): blue disc with ripples */
+.micbig { position: relative; width: 92px; height: 92px; border-radius: 50%; padding: 0; background: var(--acc); color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 16px 32px rgba(31,85,214,.4); isolation: isolate; transition: transform .15s; }
+.micbig svg.i { width: 34px; height: 34px; stroke-width: 2; }
+.micbig:active { transform: scale(.94); }
+.micbig::before, .micbig::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--acc); z-index: -1; opacity: .35; animation: mic-ripple 2.6s cubic-bezier(.2,.6,.3,1) infinite; }
+.micbig::after { animation-delay: 1.3s; }
+@keyframes mic-ripple { from { transform: scale(1); opacity: .35; } to { transform: scale(1.75); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .micbig::before, .micbig::after { animation: none; opacity: 0; } }
+.micdock { position: fixed; left: 0; right: 0; bottom: calc(14px + var(--sab)); z-index: 8; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.micdock > * { pointer-events: auto; }
+.micdock .lbl { font-size: 13px; font-weight: 600; color: var(--txt); background: rgba(255,255,255,.9); padding: 2px 10px; border-radius: 10px; }
+.page.home { padding-bottom: 170px; }
+
+/* Get ready page (unrecorded meeting): blue header, rows, mic at the bottom */
+.page.prep { padding-top: 0; padding-bottom: 190px; }
+.prephead { background: var(--acc); color: #fff; margin: 0 -20px; padding: calc(8px + env(safe-area-inset-top)) 20px 22px; border-radius: 0 0 32px 32px; box-shadow: 0 18px 30px rgba(31,85,214,.25); }
+.prephead .iconbtn { color: #fff; }
+.prephead .when { position: relative; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: #D5E0FA; padding: 8px 4px; }
+.prephead .when svg.i { width: 16px; height: 16px; }
+.prephead .when input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
+.prephead .eyebrow { font-size: 12px; font-weight: 600; color: #D5E0FA; text-transform: uppercase; letter-spacing: .05em; margin-top: 8px; }
+.prephead textarea { display: block; width: 100%; box-sizing: border-box; background: transparent; border: 0; color: #fff; font: inherit; resize: none; outline: none; padding: 0; box-shadow: none; }
+.prephead textarea::placeholder { color: rgba(255,255,255,.6); }
+.prephead .ptitle { font-size: 24px; font-weight: 700; line-height: 1.2; margin-top: 6px; overflow: hidden; }
+.prephead .about { margin-top: 14px; background: rgba(255,255,255,.12); border-radius: 18px; padding: 12px 16px; }
+.prephead .about label { display: block; font-size: 11px; font-weight: 600; color: #D5E0FA; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 4px; }
+.prephead .about textarea { font-size: 15px; line-height: 1.45; min-height: 3.2em; }
+.prephead .focus { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.prephead .focus button { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 14px; padding: 6px 12px; font-size: 12px; font-weight: 500; }
+.prephead .focus button.on { background: #fff; color: var(--acc); border-color: #fff; }
+.preprows { padding-top: 8px; }
+.prow { padding: 14px 0; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
+.prow b { display: block; font-size: 15px; font-weight: 600; }
+.prow .row { gap: 14px; }
+.prow .avs { display: flex; } .prow .avs .av { margin-left: -10px; border: 2px solid #fff; } .prow .avs .av:first-child { margin-left: 0; }
+.pico { width: 52px; height: 40px; border-radius: 10px; background: var(--panel); color: var(--acc); display: flex; align-items: center; justify-content: center; flex: none; box-sizing: border-box; }
+.pico.dash { background: none; border: 1.5px dashed var(--acc-line); }
+.prow .chips { display: flex; flex-wrap: wrap; gap: 8px; } .prow .chips:empty { display: none; }
+.prow .chips button { padding: 7px 14px; border-radius: 18px; background: var(--panel); font-size: 13px; font-weight: 500; }
+.prow .chips button.on { background: var(--acc); color: #fff; }
+.prow input[type=text] { flex: 1; }
+button.link { background: none; color: var(--acc); font-weight: 600; font-size: 13px; padding: 8px 0 8px 8px; }
+.prepmore { display: flex; flex-direction: column; margin-top: 10px; }
+.prepmore .ghost { font-size: 13px; }
+.micdock .later { font-size: 13px; color: var(--dim); background: none; padding: 4px 10px; }
+.prephead textarea { min-height: 0; }
+.prephead .about textarea { min-height: 3.2em; }
+.micdock { bottom: 0; padding: 34px 0 calc(14px + var(--sab)); background: linear-gradient(to top, #fff 62%, rgba(255,255,255,0)); }
+.micdock .lbl { background: none; padding: 0; }

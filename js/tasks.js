@@ -41,6 +41,8 @@ export function buildPrompt(m) {
   L.push('');
   const people = [...new Set([...(m.attendees || []).map((a) => a.name), ...Object.values(m.speakers || {}).filter((n) => !/^speaker \d+$/i.test(n))])];
   if (people.length) { L.push('People in the meeting: ' + people.join(', ') + '. Use these spellings for names.'); L.push(''); }
+  if ((m.about || '').trim()) { L.push('What this meeting is about, in my words before it started: ' + m.about.trim().replace(/\s+/g, ' ') + ' Use this to judge which requests matter and who they are for.'); L.push(''); }
+  if ((m.focus || []).length) { L.push('For this meeting, pay most attention to: ' + m.focus.join(', ').toLowerCase() + '.'); L.push(''); }
   if (slides.length) {
     L.push('=== SLIDES ===');
     for (const s of slides) {
