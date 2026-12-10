@@ -289,7 +289,7 @@ function tabTranscript() {
     const next = segs[i + 1] ? segs[i + 1].start : Infinity;
     const mine = tasks.filter((t) => t.t >= s.start - 0.5 && t.t < next - 0.5);
     h += `<div class="seg c${s.spk % 6}${cont ? ' cont' : ''}${m.meSpk === s.spk ? ' me' : ''}" data-id="${s.id}">${avatar(m, s.spk)}<div class="bw">
-      <div class="meta">${cont ? '' : `<button class="who" data-act="segspk" data-id="${s.id}">${esc(spkName(m, s.spk))}</button>·`}
+      <div class="meta">${cont ? `<button class="who chg" data-act="segspk" data-id="${s.id}" aria-label="Change speaker">⇄</button>·` : `<button class="who" data-act="segspk" data-id="${s.id}">${esc(spkName(m, s.spk))}</button>·`}
         <button class="t" data-act="jump" data-t="${s.start}">${fmtTime(s.start)}</button>·${slideChip(s)}</div>
       <div class="bub" data-act="jump" data-t="${s.start}">${esc(s.text)}</div>
       ${mine.map((t) => `<button class="taskchip" data-act="tab" data-tab="tasks"><i>✓</i>${esc(t.text)}</button>`).join('')}</div></div>`;
@@ -560,16 +560,22 @@ const actions = {
 
   jump(el) { jump(+el.dataset.t); },
   segspk(el) {
-    const m = S.m, s = m.segments.find((x) => x.id == el.dataset.id);
-    const ids = Object.keys(m.speakers || { 0: 1 }).map(Number);
-    sheet(`<h2>Rename ${esc(spkName(m, s.spk))}</h2><div class="row"><input type="text" id="spkname" value="${esc(spkName(m, s.spk))}"><button class="primary" data-act="spkrename" data-spk="${s.spk}">Save</button></div>
+    const m = S.m, s = m.segments.find((x) => x.id == el.dataset.id); if (!s) return;
+    const pick = el.dataset.sent === undefined ? null : +el.dataset.sent; // null = the whole bubble
+    const ids = [...new Set([...Object.keys(m.speakers || {}).map(Number), ...m.segments.map((x) => x.spk)])].sort((a, b) => a - b);
+    const sents = sentencesOf(s.text);
+    sheet(`<h2>Who said this?</h2>
+      ${sents.length > 1 ? `<p class="small dim">Tap one sentence to change only that sentence, or keep the whole bubble selected.</p>
+        <div class="sentpick"><button class="${pick === null ? 'primary' : ''} wide" data-act="segspk" data-id="${s.id}">Whole bubble</button>
+        ${sents.map((t, i) => `<button class="${pick === i ? 'primary' : ''} wide sent" data-act="segspk" data-id="${s.id}" data-sent="${i}">${esc(t)}</button>`).join('')}</div>` : `<p class="small dim">“${esc(s.text)}”</p>`}
+      <div class="pick" style="grid-template-columns:1fr 1fr">${ids.map((i) => `<button class="${i === s.spk ? 'primary' : ''}" data-act="spkset" data-id="${s.id}" data-spk="${i}" ${pick === null ? '' : `data-sent="${pick}"`}>${esc(spkName(m, i))}</button>`).join('')}
+        <button data-act="spkset" data-id="${s.id}" data-spk="new" ${pick === null ? '' : `data-sent="${pick}"`}>＋ New speaker</button></div>
+      <details style="margin-top:14px"><summary class="small dim" style="padding:8px 0">Rename ${esc(spkName(m, s.spk))} or remember this voice</summary>
+      <div class="row"><input type="text" id="spkname" value="${esc(spkName(m, s.spk))}"><button class="primary" data-act="spkrename" data-spk="${s.spk}">Save</button></div>
       ${m.voiceScore?.[s.spk] ? `<p class="small dim">Recognised from your saved voices (${Math.round(m.voiceScore[s.spk] * 100)}% match).</p>` : m.voiceNear?.[s.spk] ? `<p class="small dim">Closest saved voice: ${esc(m.voiceNear[s.spk].name)} (${Math.round(m.voiceNear[s.spk].score * 100)}% match, needs ${Math.round(MATCH * 100)}%).</p>` : ''}
       ${m.voiceError ? `<p class="small dim">Voice recognition failed: ${esc(m.voiceError)}</p>` : ''}
       <button class="wide" data-act="spkremember" data-spk="${s.spk}">Remember this voice for future meetings</button>
-      <button class="wide" data-act="spkremember" data-spk="${s.spk}" data-me="1">This is me: remember my voice</button>
-      <h2>Or: this line was someone else</h2>${ids.filter((i) => i !== s.spk).map((i) => `<button class="wide" data-act="spkset" data-id="${s.id}" data-spk="${i}">${esc(spkName(m, i))}</button>`).join('')}
-      <button class="wide" data-act="spkset" data-id="${s.id}" data-spk="new">New speaker</button>`);
-    const inp = $('#spkname'); inp.focus(); inp.select();
+      <button class="wide" data-act="spkremember" data-spk="${s.spk}" data-me="1">This is me: remember my voice</button></details>`);
   },
   async spkrename(el) { const v = $('#spkname').value.trim(); if (v) { S.m.speakers = S.m.speakers || {}; S.m.speakers[el.dataset.spk] = v; await save(); } closeSheet(); render(); },
   async spkremember(el) {
@@ -607,11 +613,15 @@ const actions = {
   },
   async voicedel(el) { if (!confirm('Remove this saved voice?')) return; S.voicesOpen = true; await db.deleteVoice(el.dataset.id); render(); },
   async spkset(el) {
-    const m = S.m, s = m.segments.find((x) => x.id == el.dataset.id);
+    const m = S.m; let s = m.segments.find((x) => x.id == el.dataset.id); if (!s) return;
     let spk = el.dataset.spk;
-    if (spk === 'new') { spk = Math.max(-1, ...Object.keys(m.speakers || {}).map(Number)) + 1; m.speakers[spk] = 'Speaker ' + (spk + 1); }
+    m.speakers = m.speakers || {};
+    if (spk === 'new') { spk = Math.max(-1, ...Object.keys(m.speakers).map(Number), ...m.segments.map((x) => x.spk)) + 1; m.speakers[spk] = 'Speaker ' + (spk + 1); }
+    if (el.dataset.sent !== undefined) s = splitSentence(m, s, +el.dataset.sent); // only that sentence
     s.spk = +spk; s.spkManual = true; await save(); closeSheet(); render();
+    const node = $(`.seg[data-id="${s.id}"]`); if (node) node.scrollIntoView({ block: 'center' });
   },
+
   segslide(el) {
     const slides = getSlides(S.m);
     if (!slides.length) return toast('Import the deck or snap slide photos first');
@@ -661,6 +671,30 @@ const actions = {
   closesheet() { closeSheet(); },
   async copytasks() { await copy(tasksAsText(S.m)); },
 };
+
+// Sentences of a transcript line, for per-sentence speaker fixes.
+function sentencesOf(text) {
+  return (text.match(/[^.!?…]+(?:[.!?…]+["')\]]*|$)/g) || [text]).map((t) => t.trim()).filter(Boolean);
+}
+// Cut one sentence out of a line into its own line. Times are shared out by length. Returns the new line.
+function splitSentence(m, seg, idx) {
+  const sents = sentencesOf(seg.text);
+  if (sents.length < 2 || !sents[idx]) return seg;
+  const parts = [sents.slice(0, idx).join(' '), sents[idx], sents.slice(idx + 1).join(' ')];
+  const total = parts.reduce((n, t) => n + t.length, 0) || 1, dur = seg.end - seg.start;
+  let nextId = m.segments.reduce((a, x) => Math.max(a, x.id), 0), t = seg.start, target = null;
+  const out = [];
+  parts.forEach((txt, i) => {
+    if (!txt) return;
+    const end = i === 2 ? seg.end : t + (dur * txt.length) / total;
+    const ns = { ...seg, id: out.length ? ++nextId : seg.id, start: t, end, text: txt };
+    if (out.length) delete ns.slideManual; // only the first piece keeps a manual slide anchor
+    out.push(ns); if (i === 1) target = ns; t = end;
+  });
+  m.segments.splice(m.segments.indexOf(seg), 1, ...out);
+  if (m.spkVecs) m.spkVecs = {}; // voice prints are recomputed from the corrected lines
+  return target;
+}
 
 function stepSlide(d) {
   const m = S.m, n = Math.max(1, Math.min(m.slides.length, (S.curSlide || 0) + d));
