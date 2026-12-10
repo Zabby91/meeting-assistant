@@ -11,7 +11,7 @@ import { db } from './db.js';
 import { ZipWriter, readZip } from './backup.js';
 
 // The Google sign-in key (OAuth client ID). It is public by design; the user creates it once in Google Cloud.
-const BUILT_IN_CLIENT_ID = '';
+const BUILT_IN_CLIENT_ID = '639548397224-rpscsvsp2jpjgb28jn3dk6v194j1e1hi.apps.googleusercontent.com';
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const API = 'https://www.googleapis.com/drive/v3/files';
 const UP = 'https://www.googleapis.com/upload/drive/v3/files';
