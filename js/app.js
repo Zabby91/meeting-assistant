@@ -287,7 +287,14 @@ const MI = {
   gpu: svg('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>'), coi: svg('<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>'),
   disk: svg('<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>'), cloud: svg('<path d="M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9z"/>'),
   box: svg('<path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/>'),
+  redo: svg('<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/>'), copy: svg('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>'),
+  mute: svg('<path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l4 6M21 9l-4 6"/>'), doc: svg('<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/>'),
+  cam: svg('<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>'), paste: svg('<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1"/>'),
+  search: svg('<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/>'), plus: svg('<path d="M12 5v14M5 12h14"/>'), phone: svg('<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>'),
+  laptop: svg('<rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>'), check: svg('<path d="m5 12 5 5 9-10"/>'),
 };
+// Polished sheet pieces (design picks 2026-12-10): rows with icon, title, subtitle and chevron.
+const pAct = (act, ic, label, sub = '', cls = '', data = '') => `<button class="pact ${cls}" data-act="${act}" ${data}><span class="pai">${MI[ic]}</span><span class="mtx"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span>${cls.includes('danger') ? '' : '<span class="mchev">›</span>'}</button>`;
 
 // Home-screen app on iPhone: Google sign-in lasts an hour and renewing it needs a tap, so offer one on Home.
 function syncPill() {
@@ -308,25 +315,23 @@ function syncLabel() {
   return `Sync with Google Drive: on${s.last ? `, last ${ago(s.last)}` : ''}`;
 }
 function ago(t) { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' }); }
+const syncHero = (title, sub) => `<div class="syhero"><span class="syd">${MI.phone}</span><i></i><span class="syc">${MI.cloud}</span><i></i><span class="syd">${MI.laptop}</span></div><div class="sytitle"><b>${title}</b><p>${sub}</p></div>`;
 function syncSheet() {
   const s = syncState();
-  if (!s.on || !s.signedInOnce) return sheet(`<h2>Sync with Google Drive</h2>
-    <p class="small">Use your meetings on more than one device, like this phone and your Mac. They are kept in a hidden folder in your own Google Drive that only this app can see. It is free and uses your Drive storage.</p>
-    <p class="small dim">Synced: meetings, transcripts, tasks, slides, photos, saved voices and audio. Audio stays in Drive until you delete the meeting. Other devices download a meeting's audio when you tap Download audio.</p>
+  if (!s.on || !s.signedInOnce) return sheet(`<div class="menubody">${syncHero('Your meetings, on every device', 'Kept in a hidden folder in your own Google Drive that only this app can see. Free, it uses your Drive space.')}
+    <div class="mgroup syinfo">${[['doc', 'Meetings, tasks, slides and photos'], ['wave', 'Saved voices'], ['mute', 'Audio, downloaded on other devices when you tap it']].map(([k, t]) => `<div class="mrow"><span class="mic2">${MI[k]}</span><span class="mtx"><b>${t}</b></span></div>`).join('')}</div>
     ${s.builtInClientId ? '' : `<p class="small dim">Google client ID (from the setup steps)</p><input id="syncid" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="….apps.googleusercontent.com" value="${esc(s.clientId)}">`}
-    <button class="primary wide" data-act="syncstart">Sign in with Google and turn on sync</button>
-    <p class="small dim">Google may say the app isn't verified, because it is your own private app. Tap Continue.</p>
+    <button class="vme blue" data-act="syncstart">${MI.cloud}Sign in with Google and turn on sync</button>
+    <p class="small dim mnote">Google may say the app isn't verified, because it is your own private app. Tap Continue.</p>
     ${s.error ? `<p class="small">${esc(s.error)}</p>` : ''}
-    <button class="wide" data-act="closesheet">Not now</button>`);
-  sheet(`<h2>Sync with Google Drive</h2>
-    <p class="small" id="syncprog">${s.running ? 'Syncing…' : s.error ? esc(s.error) : s.last ? `Last synced ${ago(s.last)}.` : 'Not synced yet.'}</p>
-    <button class="primary wide" data-act="syncnow">${s.signedIn ? 'Sync now' : 'Sign in to Google and sync'}</button>
-    <p class="small dim">Audio from your other devices</p>
-    <select data-syncaudio="1"><option value="0" ${s.audio ? '' : 'selected'}>Download when I tap it (saves space)</option><option value="1" ${s.audio ? 'selected' : ''}>Download all audio automatically</option></select>
-    <p class="small dim" style="font-weight:400">The app syncs when it opens, shortly after every change, and when you tap Sync now. Never while recording. If the same meeting was changed on two devices, the most recent change wins. Deleting a meeting deletes it on every device.</p>
-    <p class="small dim" style="font-weight:400">Recordings always go up to Google Drive and stay there until you delete the meeting or use Remove audio, keep text. On your other devices a meeting arrives with its text, and a Download audio button on its page fetches the recording.</p>
-    <button class="wide" data-act="syncoff">Turn off sync on this device</button>
-    <button class="wide" data-act="closesheet">Done</button>`);
+    <button class="sylink" data-act="closesheet">Not now</button></div>`);
+  const n = (S.list || []).length;
+  sheet(`<div class="menubody">${syncHero(s.running ? 'Syncing…' : s.error ? 'Sync needs attention' : 'Your meetings, on every device', s.error ? esc(s.error) : 'Synced through a hidden folder in your Google Drive. Free.')}
+    <div class="systats"><span><b>${n}</b><small>meeting${n === 1 ? '' : 's'}</small></span><span><b id="syncprog">${s.running ? '…' : s.last ? ago(s.last).replace(' ago', '') : '–'}</b><small>${s.last && !s.running ? 'since sync' : 'last sync'}</small></span><span><b>${s.audio ? 'All' : 'On tap'}</b><small>audio download</small></span></div>
+    <div class="mgroup"><label class="mrow"><span class="mic2 gpu">${MI.wave}</span><span class="mtx"><b>Download all audio</b><small>${s.audio ? 'Every recording comes to this device' : 'Off: fetch it per meeting, saves space'}</small></span><input type="checkbox" class="mtog" data-syncaudio="1" ${s.audio ? 'checked' : ''}></label></div>
+    <button class="vme" data-act="syncnow">${MI.redo}${s.signedIn ? 'Sync now' : 'Sign in to Google and sync'}</button>
+    <p class="small dim mnote">Syncs when the app opens, shortly after every change, and when you tap Sync now, never while recording. If a meeting changed on two devices, the latest change wins. Deleting a meeting deletes it everywhere. Recordings always go up to Drive; other devices get them with Download audio.</p>
+    <button class="sylink" data-act="syncoff">Turn off sync on this device</button></div>`);
 }
 
 const hourNow = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
@@ -420,14 +425,34 @@ function subHeader(title, sub) {
 async function renderAllMeetings() {
   S.list = await db.listMeetings();
   if (S.view !== 'allmeetings') return;
-  app.innerHTML = `<div class="page">${subHeader('All meetings', `${S.list.length} meeting${S.list.length === 1 ? '' : 's'}`)}
-    ${S.list.length > 6 ? `<input type="text" id="mfilter" placeholder="Search by name, speaker or text" value="${esc(S.mfilter || '')}" style="margin:6px 0 4px">` : ''}
+  const n = S.list.length, secs = S.list.reduce((t, m) => t + (m.duration || 0), 0);
+  const hrs = secs >= 3600 ? `${Math.floor(secs / 3600)} h ${Math.round((secs % 3600) / 60)} min` : `${Math.round(secs / 60)} min`;
+  app.innerHTML = `<div class="page allmeet"><div class="athero amhero">
+      <div class="row"><button class="iconbtn" data-act="home" aria-label="Back">${ICON.back}</button><b class="amttl">All meetings</b></div>
+      <div class="amstat"><big>${n}</big><span>meeting${n === 1 ? '' : 's'}${secs ? ' · ' + hrs + ' recorded' : ''}</span></div>
+      ${n > 3 ? `<label class="amsearch">${MI.search}<input type="text" id="mfilter" placeholder="Search titles, people, words" value="${esc(S.mfilter || '')}"></label>` : ''}</div>
     <div id="mlist">${allMeetingsRows()}</div></div>`;
+}
+const AMCOL = ['#1F55D6', '#0E8A7C', '#6A4BC4', '#C98A0B', '#B5236B', '#5E6B0E'];
+function dayLabel(t) {
+  const d = new Date(t), today = new Date(); today.setHours(0, 0, 0, 0);
+  const diff = Math.round((today - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const day = diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : diff > 1 && diff < 7 ? d.toLocaleDateString([], { weekday: 'short' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+  return `${day} · ${time}`;
+}
+function amCard(m, i) {
+  const ids = Object.keys(m.speakers || {}).map(Number).slice(0, 3);
+  const tot = (m.tasks || []).length, done = (m.tasks || []).filter((t) => t.done).length;
+  const status = tot ? `<span class="ambar"><i style="width:${Math.round((done / tot) * 100)}%"></i></span><span class="amn">${done}/${tot} tasks</span>`
+    : `<span class="amn grow">${m.segments?.length ? 'Transcribed' : m.samples ? 'Recorded' : 'Not recorded yet'}</span>`;
+  return `<button class="meeting amcard" data-act="open" data-id="${m.id}" style="--c:${AMCOL[i % AMCOL.length]}"><span class="amtop"><span>${esc(dayLabel(m.createdAt))}</span><span>${m.duration ? fmtTime(m.duration) : ''}</span></span>
+    <b>${esc(m.title)}</b><span class="ambot">${status}${ids.length ? `<span class="avs">${ids.map((k) => avatar(m, k)).join('')}</span>` : ''}</span></button>`;
 }
 function allMeetingsRows() {
   const q = (S.mfilter || '').trim().toLowerCase();
   const hit = (m) => !q || m.title.toLowerCase().includes(q) || Object.values(m.speakers || {}).some((n) => n.toLowerCase().includes(q)) || (m.tasks || []).some((t) => t.text.toLowerCase().includes(q)) || (m.segments || []).some((x) => x.text.toLowerCase().includes(q));
-  return S.list.filter(hit).map(meetingRow).join('') || '<p class="dim center" style="margin-top:28px">Nothing found.</p>';
+  return S.list.map((m, i) => (hit(m) ? amCard(m, i) : '')).join('') || '<p class="dim center" style="margin-top:28px">Nothing found.</p>';
 }
 
 // Open tasks from every meeting, grouped by meeting.
@@ -694,6 +719,10 @@ function tabSlides() {
   const m = S.m, slides = getSlides(m), deck = hasDeck(m);
   const photos = (m.marks || []).filter((k) => k.img);
   const nTasks = (n) => (m.tasks || []).filter((t) => t.slide === n).length;
+  if (!slides.length) return `<div class="slempty"><h3>Add the slides</h3><p class="small dim">Comments are matched to the slide on screen at that moment.</p>
+    <div class="sltiles"><button class="sltile blue" data-act="deck"><span class="pai">${MI.doc}</span><span><b>Import the deck</b><small>PDF or PowerPoint</small></span></button>
+    ${S.rec ? '' : `<button class="sltile" data-act="${m.samples ? 'addphotos' : 'deck'}"><span class="pai">${MI.cam}</span><span><b>Photos or screenshots</b><small>${m.samples ? 'Placed by the time they were taken' : 'Snap slides while recording'}</small></span></button>`}</div>
+    <p class="small dim slnote">The deck button also lets you paste a deck you copied from a message.</p></div>`;
   let h = `<button class="wide" data-act="deck">${deck ? 'Replace deck' : 'Import deck (PDF / PPTX)'}</button>
     ${m.samples && !S.rec ? `<button class="wide" data-act="addphotos">Add slide photos or screenshots</button>` : ''}`;
   if (deck) h += `<p class="small dim">${esc(m.deckName)} · ${slides.length} slides${slides[0].source === 'pptx' ? ' · PowerPoint files show text only; export to PDF to see the slides' : ''}</p>`;
@@ -1064,16 +1093,22 @@ const actions = {
     const rows = list.map((m) => { const z = ms.sizes[m.id] || { audio: 0, files: 0 }; return { m, n: z.audio + z.files }; }).sort((a, b) => b.n - a.n);
     const meetTot = rows.reduce((n, x) => n + x.n, 0);
     const unused = models.filter((x) => !inUse.has(x.id));
-    sheet(`<h2>Storage</h2>
-      <p class="small dim">Models are downloaded once and shared by all meetings. They are what takes most of the space, not the meetings.</p>
-      <h3>Models: ${mb(mTot)}</h3>
-      ${models.length ? models.map((x) => `<div class="row" style="display:flex;align-items:center;gap:8px;margin:6px 0"><span style="flex:1">${esc(label(x.id))}${inUse.has(x.id) ? ' <span class="small dim">(in use)</span>' : ''}<br><span class="small dim">${mb(x.bytes)}</span></span><button data-act="modeldel" data-id="${esc(x.id)}">Delete</button></div>`).join('') : '<p class="small dim">None downloaded.</p>'}
-      ${unused.length ? `<button class="primary wide" data-act="modeldel" data-id="${esc(unused.map((x) => x.id).join(','))}">Delete the ${unused.length} I am not using (${mb(unused.reduce((n, x) => n + x.bytes, 0))})</button>` : ''}
-      <h3>Meetings: ${mb(meetTot)}</h3>
-      ${rows.length ? rows.map((x) => `<div class="small" style="display:flex;gap:8px;margin:4px 0"><span style="flex:1">${esc(x.m.title)}</span><span class="dim">${mb(x.n)}</span></div>`).join('') : '<p class="small dim">No meetings yet.</p>'}
-      ${ms.orphans.bytes > 1e5 ? `<button class="wide" data-act="orphandel">Clear ${mb(ms.orphans.bytes)} left over from deleted or interrupted imports</button>` : ''}
-      <p class="small dim">A deleted model is downloaded again the next time it is needed. To free a meeting's space, open it and use the menu: Remove audio, keep text, or Delete meeting.</p>
-      <button class="wide" data-act="closesheet">Done</button>`);
+    const COL = ['#1F55D6', '#7C9DEB', '#6A4BC4', '#0E8A7C', '#5E6B0E', '#B5236B'];
+    const parts = models.map((x, i) => [label(x.id).replace('Speech model: ', 'Speech · '), x.bytes, COL[i % COL.length]]).concat(meetTot ? [['Meetings', meetTot, '#F7B32B']] : []);
+    const all = parts.reduce((n, x) => n + x[1], 0) + (ms.orphans.bytes || 0);
+    const R = 62, C = 2 * Math.PI * R; let off = 0;
+    const arcs = parts.map(([, v, c]) => { const l = all ? (C * v) / all : 0; const a = `<circle cx="80" cy="80" r="${R}" fill="none" stroke="${c}" stroke-width="18" stroke-dasharray="${Math.max(0, l - 3).toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-off).toFixed(1)}" transform="rotate(-90 80 80)"/>`; off += l; return a; }).join('');
+    const tot = mb(all).split(' ');
+    sheet(`<div class="menubody"><h2>Storage</h2>
+      <div class="stdonut"><span class="string"><svg width="160" height="160" viewBox="0 0 160 160" aria-hidden="true"><circle cx="80" cy="80" r="${R}" fill="none" stroke="#E9ECF2" stroke-width="18"/>${arcs}</svg><span><b>${tot[0]}</b><small>${tot[1] || ''} in total</small></span></span>
+        <div class="stleg">${parts.map(([n, v, c]) => `<span><i style="background:${c}"></i><span>${esc(n)}</span><b>${mb(v)}</b></span>`).join('') || '<span>Nothing stored yet</span>'}</div></div>
+      <div class="mgtitle">MODELS · DOWNLOADED AGAIN WHEN NEEDED</div>
+      <div class="mgroup">${models.length ? models.map((x, i) => `<div class="mrow"><span class="mic2" style="background:${COL[i % COL.length]}">${MI.wave}</span><span class="mtx"><b>${esc(label(x.id).replace('Speech model: ', 'Speech · '))}</b><small>${mb(x.bytes)}${inUse.has(x.id) ? ' · in use' : ''}</small></span><button class="stdel" data-act="modeldel" data-id="${esc(x.id)}" aria-label="Delete">${MI.bin}</button></div>`).join('') : '<div class="mrow"><span class="mtx"><small>None downloaded.</small></span></div>'}</div>
+      ${unused.length ? `<button class="vme" data-act="modeldel" data-id="${esc(unused.map((x) => x.id).join(','))}">Delete the ${unused.length} I am not using (${mb(unused.reduce((n, x) => n + x.bytes, 0))})</button>` : ''}
+      <div class="mgtitle">MEETINGS · ${mb(meetTot)}</div>
+      <div class="mgroup">${rows.length ? rows.slice(0, 30).map((x) => `<button class="mrow" data-act="open" data-id="${x.m.id}"><span class="mic2 disk" style="background:#F7B32B">${MI.doc}</span><span class="mtx"><b>${esc(x.m.title)}</b></span><span class="mval">${mb(x.n)}</span><span class="mchev">›</span></button>`).join('') : '<div class="mrow"><span class="mtx"><small>No meetings yet.</small></span></div>'}</div>
+      ${ms.orphans.bytes > 1e5 ? `<button class="vme" data-act="orphandel">Clear ${mb(ms.orphans.bytes)} left over from deleted or interrupted imports</button>` : ''}
+      <p class="small dim mnote">To free a meeting's space, open it and use the ⋯ menu: Remove audio, keep text, or Delete meeting.</p></div>`);
   },
   async modeldel(el) { await deleteModels(el.dataset.id.split(',')); resetWorker('stopped'); toast('Deleted'); actions.storage(); },
   async orphandel() { await deleteOrphans(S.orphans || []); toast('Cleared'); actions.storage(); },
@@ -1102,7 +1137,7 @@ const actions = {
     } catch (e) { console.error(e); if (!(e instanceof NeedSignInError)) toast('Sync failed: ' + e.message, 5000); }
     if (!$('#sheet').hidden && $('#syncprog')) syncSheet();
   },
-  syncaudio(el) { setSync({ audio: el.value === '1' }); if (el.value === '1' && syncState().signedIn) actions.syncnow(); },
+  syncaudio(el) { const on = el.type === 'checkbox' ? el.checked : el.value === '1'; setSync({ audio: on }); if (on && syncState().signedIn) actions.syncnow(); else syncSheet(); },
   syncoff() { if (!confirm('Stop syncing on this device? Your meetings stay on this device and in Google Drive.')) return; setSync({ on: false }); syncSheet(); },
   async syncaudio1() {
     if (!syncState().on) return toast('Turn on Google Drive sync first (Menu > Settings)');
@@ -1138,13 +1173,11 @@ const actions = {
     const list = await db.listMeetings();
     const aBytes = list.reduce((n, m) => n + (m.textOnly ? 0 : (m.samples || 0) * 2 + (m.origBytes || 0)), 0);
     const sz = aBytes >= 1e9 ? (aBytes / 1e9).toFixed(1) + ' GB' : Math.round(aBytes / 1e6) + ' MB';
-    sheet(`<h2>Back up or restore</h2>
-      <p class="small dim">Your meetings exist only inside this app on this phone. A backup is one file you save to Files or iCloud Drive. It holds your meetings, transcripts, tasks, slides, photos and saved voices. The downloaded models are left out because they download again.</p>
-      <button class="primary wide" data-act="backup2">Back up without audio (small)</button>
-      ${aBytes > 1e5 ? `<button class="wide" data-act="backup2" data-audio="1">Back up with audio (about ${sz})</button>` : ''}
-      <p class="small dim">Without audio, restored meetings are text only: no playback. With audio the file is large and takes a while, so keep the app open.</p>
-      <button class="wide" data-act="restore">Restore from a backup file</button>
-      <button class="ghost wide" data-act="closesheet">Close</button>`);
+    sheet(`<div class="menubody"><div class="syhero"><span class="syc">${MI.box}</span></div><div class="sytitle"><b>Back up or restore</b><p>One file with your ${list.length} meeting${list.length === 1 ? '' : 's'}, tasks, slides, photos and saved voices. Save it to Files or iCloud Drive. Models are left out, they download again.</p></div>
+      <div class="mgroup">${pAct('backup2', 'box', 'Back up without audio', 'Small and quick. Restored meetings are text only')}
+      ${aBytes > 1e5 ? pAct('backup2', 'wave', `Back up with audio`, `About ${sz}. Keep the app open while it runs`, '', 'data-audio="1"') : ''}
+      ${pAct('restore', 'redo', 'Restore from a backup file')}</div>
+      <button class="sylink" data-act="closesheet">Close</button></div>`);
   },
   async backup2(el) {
     if (S.job || S.rec) return toast('Wait for the recording or processing to finish first');
@@ -1188,14 +1221,19 @@ const actions = {
     finally { wake.off(); }
   },
   menu() {
-    const m = S.m, has = (m.segments || []).length > 0;
-    sheet(`<h2>${esc(m.title)}</h2>
-      ${has && !m.textOnly ? `<p class="small dim">How many people spoke? Re-runs speaker detection.</p><div class="pick">${[0, 1, 2, 3, 4, 5, 6].map((n) => `<button data-act="spkcount" data-n="${n}">${n || 'Auto'}</button>`).join('')}</div>
-      <button class="wide" data-act="retranscribe">Transcribe again (uses current settings)</button>
-      ` : ''}${has ? `<button class="wide" data-act="copytranscript">Copy transcript</button>` : ''}
-      ${has && m.samples && !m.textOnly ? `<button class="wide" data-act="slim">Remove audio, keep text</button>` : ''}
-      ${m.samples && !m.textOnly ? `<button class="wide" data-act="hear">Check audio: play 20 s as the app hears it</button>` : ''}
-      <button class="wide danger" data-act="delete">Delete meeting</button>`);
+    const m = S.m, has = (m.segments || []).length > 0, can = has && !m.textOnly;
+    const dur = m.duration || (m.samples || 0) / SR, nSp = spkIds(m).length, nT = (m.tasks || []).length;
+    const cur = m.speakerCount || 0;
+    sheet(`<div class="menubody"><div class="phero">
+      <b class="pht">${esc(m.title)}</b>
+      <div class="pstats"><span><b>${dur ? fmtTime(dur) : '–'}</b><small>${dur ? 'length' : 'not recorded'}</small></span><span><b>${nSp}</b><small>speaker${nSp === 1 ? '' : 's'}</small></span><span><b>${nT}</b><small>task${nT === 1 ? '' : 's'}</small></span></div>
+      ${can ? `<div class="phl">WRONG NUMBER OF SPEAKERS?</div><div class="pchips">${[0, 1, 2, 3, 4, 5, 6].map((n) => `<button class="${cur === n ? 'on' : ''}" data-act="spkcount" data-n="${n}">${n || 'Auto'}</button>`).join('')}</div>` : ''}</div>
+      <div class="plist">
+      ${can ? pAct('retranscribe', 'redo', 'Transcribe again', 'Uses your current settings') : ''}
+      ${has ? pAct('copytranscript', 'copy', 'Copy transcript', 'Paste it into Claude or your notes') : ''}
+      ${m.samples && !m.textOnly ? pAct('hear', 'ear', 'Check audio', 'Play 20 s as the app hears it') : ''}
+      ${has && m.samples && !m.textOnly ? pAct('slim', 'mute', 'Remove audio, keep text', 'Frees space. Playback stops working') : ''}
+      ${pAct('delete', 'bin', 'Delete meeting', '', 'danger')}</div></div>`);
   },
   // Diagnostic: plays the audio the transcription actually receives, from the current player position.
   async hear() {
@@ -1282,19 +1320,25 @@ const actions = {
     const pick = el.dataset.sent === undefined ? null : +el.dataset.sent; // null = the whole bubble
     const ids = [...new Set([...Object.keys(m.speakers || {}).map(Number), ...m.segments.map((x) => x.spk)])].sort((a, b) => a - b);
     const sents = sentencesOf(s.text);
-    sheet(`<h2>Who said this?</h2>
+    const sc = {}; for (const x of (m.voiceAll || {})[s.spk] || []) sc[x.name.toLowerCase()] = x.score;
+    const sdata = pick === null ? '' : `data-sent="${pick}"`;
+    const pbar = (n) => { const v = sc[String(n).toLowerCase()]; return v === undefined ? '<span class="wsno">No saved voice</span>' : `<span class="wsbar"><span><i style="width:${Math.max(3, Math.round(v * 100))}%"></i></span><b>${Math.round(v * 100)}%</b></span>`; };
+    sheet(`<div class="menubody whosaid"><h2>Who said this?</h2>
       ${sents.length > 1 ? `<p class="small dim">Tap one sentence to change only that sentence, or keep the whole bubble selected.</p>
-        <div class="sentpick"><button class="${pick === null ? 'primary' : ''} wide" data-act="segspk" data-id="${s.id}">Whole bubble</button>
-        ${sents.map((t, i) => `<button class="${pick === i ? 'primary' : ''} wide sent" data-act="segspk" data-id="${s.id}" data-sent="${i}">${esc(t)}</button>`).join('')}</div>` : `<p class="small dim">“${esc(s.text)}”</p>`}
-      <div class="pick" style="grid-template-columns:1fr 1fr">${ids.map((i) => `<button class="${i === s.spk ? 'primary' : ''}" data-act="spkset" data-id="${s.id}" data-spk="${i}" ${pick === null ? '' : `data-sent="${pick}"`}>${esc(spkName(m, i))}</button>`).join('')}
-        <button data-act="spkset" data-id="${s.id}" data-spk="new" ${pick === null ? '' : `data-sent="${pick}"`}>＋ New speaker</button></div>
-      <details style="margin-top:14px"><summary class="small dim" style="padding:8px 0">Rename ${esc(spkName(m, s.spk))} or remember this voice</summary>
+        <div class="sentpick"><button class="${pick === null ? 'on' : ''}" data-act="segspk" data-id="${s.id}">Whole bubble</button>
+        ${sents.map((t, i) => `<button class="${pick === i ? 'on' : ''} sent" data-act="segspk" data-id="${s.id}" data-sent="${i}">${esc(t)}</button>`).join('')}</div>` : `<div class="wsquote">“${esc(s.text)}”<small>${fmtTime(s.start)} · now: ${esc(spkName(m, s.spk))}</small></div>`}
+      <div class="mgtitle">${Object.keys(sc).length ? 'HOW CLOSE EACH SAVED VOICE IS' : 'PEOPLE IN THIS MEETING'}</div>
+      ${ids.map((i) => `<button class="wsp c${i % 6} ${i === s.spk ? 'on' : ''}" data-act="spkset" data-id="${s.id}" data-spk="${i}" ${sdata}><span class="vav">${esc(initials(spkName(m, i)))}</span><span class="mtx"><b>${esc(spkName(m, i))}</b>${pbar(spkName(m, i))}</span></button>`).join('')}
+      <div class="wsacts"><button data-act="spkset" data-id="${s.id}" data-spk="new" ${sdata}>${MI.plus}New person</button><button data-act="wsmore">${MI.pen}Rename</button><button data-act="wsmore">${MI.wave}Remember</button></div>
+      <details id="wsdet" style="margin-top:12px"><summary class="small dim" style="padding:8px 0">Rename ${esc(spkName(m, s.spk))} or remember this voice</summary>
       <div class="row"><input type="text" id="spkname" list="attlist" value="${esc(spkName(m, s.spk))}"><datalist id="attlist">${(m.attendees || []).map((a) => `<option value="${esc(a.name)}">`).join('')}</datalist><button class="primary" data-act="spkrename" data-spk="${s.spk}">Save</button></div>
       ${m.voiceScore?.[s.spk] ? `<p class="small dim">Recognised from your saved voices (${Math.round(m.voiceScore[s.spk] * 100)}% match).</p>` : m.voiceNear?.[s.spk] ? `<p class="small dim">Closest saved voice: ${esc(m.voiceNear[s.spk].name)} (${Math.round(m.voiceNear[s.spk].score * 100)}% match, needs ${Math.round(MATCH * 100)}%).</p>` : ''}
       ${m.voiceError ? `<p class="small dim">Voice recognition failed: ${esc(m.voiceError)}</p>` : ''}
       <p class="small dim" id="voicediag">Voice read-out: ${!settings.voices ? 'recognising saved voices is switched off (four-dot menu, Voices).' : !m.voiceRun ? 'saved voices have not been compared for this meeting since the last update. Choose a speaker count in the ⋯ menu to run it.' : !(m.voiceAll || {})[s.spk] ? `no usable voice sample for this speaker. Compared against: ${esc(m.voiceRun.voices.join(', ') || 'no saved voices')}.` : esc(m.voiceAll[s.spk].sort((x, y) => y.score - x.score).map((x) => `${x.name} ${Math.round(x.score * 100)}%${x.blocked ? ' (ruled out by a "no" in the voice check)' : ''}`).join(', ')) + (m.speakerGuess?.[s.spk] ? '. Named as the only listed person left.' : '.')}</p>
       <button class="wide" data-act="spkremember" data-spk="${s.spk}">Remember this voice for future meetings</button>
-      <button class="wide" data-act="spkremember" data-spk="${s.spk}" data-me="1">This is me: remember my voice</button></details>`);
+      <button class="wide" data-act="spkremember" data-spk="${s.spk}" data-me="1">This is me: remember my voice</button></details></div>`);
+  },
+  wsmore() { const d = $('#wsdet'); if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => $('#spkname')?.focus(), 300); }
   },
   async spkrename(el) { const v = $('#spkname').value.trim(); if (v) { S.m.speakers = S.m.speakers || {}; S.m.speakers[el.dataset.spk] = v; await save(); } closeSheet(); render(); },
   async spkremember(el) {
@@ -1314,16 +1358,18 @@ const actions = {
   },
   voiceme() {
     S.menuTab = 'voices';
-    sheet(`<h2>Add my voice</h2><p class="small dim">Hold the phone the way you do in meetings and talk normally for 15 seconds. Anything works: describe your day, or read an email aloud.</p>
-      <input type="text" id="vname" value="Me" placeholder="Your name">
-      <div class="timer" id="vtimer" style="font-size:40px">15</div><div class="meter"><i id="vmeter"></i></div>
-      <button class="primary wide" data-act="voicerec">Start</button>`);
+    sheet(`<div class="menubody"><h2>Add my voice</h2><p class="small dim" style="font-weight:400;margin-top:-4px">Tap Start, then read the card aloud at your normal pace, phone held as in a meeting.</p>
+      <label class="vnamerow"><span class="mtx"><small>Your name</small></span><input type="text" id="vname" value="Me" placeholder="Your name"></label>
+      <div class="readcard"><span>READ THIS</span><p>“This morning I went through the numbers for the third quarter. Then I called the team to plan next week, and we agreed to share the deck by Friday, after one more review of the slides.”</p></div>
+      <div class="vprog"><span><i id="vfill"></i></span><b><span id="vtimer">15</span> s left</b></div>
+      <div class="meter vlevel"><i id="vmeter"></i></div>
+      <button class="vme" data-act="voicerec">${ICON.mic}Start</button></div>`);
   },
   async voicerec(el) {
     const name = $('#vname').value.trim() || 'Me';
     el.disabled = true; el.textContent = 'Listening…';
     try {
-      const pcm = await captureSnippet(15, (left, lvl) => { const t = $('#vtimer'), mt = $('#vmeter'); if (t) t.textContent = Math.ceil(left); if (mt) mt.style.width = Math.min(100, lvl * 160) + '%'; });
+      const pcm = await captureSnippet(15, (left, lvl) => { const t = $('#vtimer'), mt = $('#vmeter'), f = $('#vfill'); if (f) f.style.width = Math.min(100, ((15 - left) / 15) * 100) + '%'; if (t) t.textContent = Math.ceil(left); if (mt) mt.style.width = Math.min(100, lvl * 160) + '%'; });
       el.textContent = 'Saving…'; toast('Analysing your voice…', 120000);
       await enrollSample(name, pcm, true, (st) => { if (st.phase === 'voicemodel') toast(`Downloading voice model… ${Math.round(st.pct * 100)}%`, 120000); });
       toast('Your voice is saved', 3000);
