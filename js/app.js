@@ -100,7 +100,7 @@ async function vcFinish() {
     wake.on();
     const r = await applyReview(c.v.id, c.ans, (st) => { const el = $('#vcprog'); if (el) el.textContent = st.phase === 'voicemodel' ? `Downloading the voice model: ${Math.round(st.pct * 100)}%` : `Listening to the clips: ${Math.round(st.pct * 100)}%`; });
     resetWorker();
-    S.voicesOpen = true; closeSheet(); render();
+    S.menuTab = 'voices'; closeSheet(); render();
     sheet(`<h2>${esc(c.v.name)}'s voice updated</h2><p class="small">${r.yes} clip${r.yes === 1 ? '' : 's'} added to ${esc(c.v.name)}'s voice. ${r.no} marked as not ${esc(c.v.name)}.</p>
       <p class="small dim">Nothing was removed from your meetings. A "no" only teaches the app what ${esc(c.v.name)} does not sound like. To apply the sharper voice to an old meeting, open it and choose a speaker count in the menu.</p>
       <button class="primary wide" data-act="closesheet">OK</button>`);
@@ -164,6 +164,8 @@ const ICON = {
   more: '<svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>',
   mic: '<svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>',
   cam: '<svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  dots: '<svg class="i" viewBox="0 0 24 24"><circle cx="8" cy="8" r="1.3"/><circle cx="16" cy="8" r="1.3"/><circle cx="8" cy="16" r="1.3"/><circle cx="16" cy="16" r="1.3"/></svg>',
+  plus: '<svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   arrow: '<svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
 };
 const initials = (n) => { const w = String(n).trim().split(/\s+/); return /^Speaker$/i.test(w[0]) && w[1] ? 'S' + w[1] : (w[0][0] || '?').toUpperCase() + (w[1] ? w[1][0].toUpperCase() : ''); };
@@ -185,22 +187,21 @@ function render() {
 async function renderHome() {
   S.list = await db.listMeetings();
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-  let usage = '';
-  try { const e = await navigator.storage.estimate(); usage = `${(e.usage / 1e6).toFixed(0)} MB`; } catch {}
   const mBytes = S.list.reduce((n, m) => n + (m.textOnly ? 0 : (m.samples || 0) * 2 + (m.origBytes || 0)) + (m.marks || []).filter((k) => k.img).length * 3e5, 0);
   const mSize = mBytes >= 1e9 ? (mBytes / 1e9).toFixed(1) + ' GB' : mBytes >= 5e5 ? Math.round(mBytes / 1e6) + ' MB' : '';
-  const voices = await db.listVoices();
   if (S.view !== 'home') return; // the user already moved on while this was loading
   const open = S.list.reduce((n, m) => n + (m.tasks || []).filter((t) => !t.done).length, 0);
   // Cards up top: meetings that still have open tasks, else the latest ones.
   const withOpen = S.list.filter((m) => (m.tasks || []).some((t) => !t.done));
-  const cards = (withOpen.length ? withOpen : S.list).slice(0, 4);
+  // Meetings prepared ahead but not recorded yet come first, right after the + card.
+  const planned = S.list.filter((m) => !m.samples && !(m.segments || []).length);
+  const cards = [...planned, ...(withOpen.length ? withOpen : S.list).filter((m) => !planned.includes(m))].slice(0, 5);
   app.innerHTML = `<div class="page home">
-    <div class="hello">${new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · ${greeting()}</div>
+    <div class="homebar"><div class="hello">${new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · ${greeting()}</div><button class="iconbtn sqbtn" data-act="homemenu" aria-label="Menu: voices and settings">${ICON.dots}</button></div>
     <h1>Your<br><span class="lt">Meetings</span></h1>
     ${crashNote ? `<div class="warn">${esc(crashNote)}</div>` : ''}
     ${standalone ? '' : `<div class="warn">Install for best results: tap <b>Share</b> then <b>Add to Home Screen</b>, and open the app from its icon.</div>`}
-    <div class="carousel">${cards.map((m, i) => mcard(m, i)).join('') || '<div class="mcard empty">Your meetings will show up here. Tap Start recording below.</div>'}</div>
+    <div class="carousel"><button class="mcard plan" data-act="plan" aria-label="Prepare a future meeting"><span class="plus">${ICON.plus}</span><span>Prepare a meeting</span></button>${cards.map((m, i) => mcard(m, i)).join('')}</div>
     <div class="stats">
       <button class="stat" data-act="alltasks"><big>${open}</big><span>open task${open === 1 ? '' : 's'} ›</span></button>
       <button class="stat teal" data-act="allmeetings"><big>${S.list.length}</big><span>meeting${S.list.length === 1 ? '' : 's'}${mSize ? ' · ' + mSize : ''} ›</span></button>
@@ -208,16 +209,24 @@ async function renderHome() {
     ${S.list.length ? '<div class="sechead">Recent</div><p class="small dim" style="margin:-4px 0 6px;font-weight:400">Swipe a meeting to the left to delete it.</p>' : ''}
     ${S.list.slice(0, 5).map(meetingRow).join('') || '<p class="dim center" style="margin-top:28px">No meetings yet. Tap Start a meeting.</p>'}
     ${S.list.length > 5 ? `<button class="wide" data-act="allmeetings">See all ${S.list.length} meetings</button>` : ''}
-    <details class="settings" id="voices" ${S.voicesOpen ? 'open' : ''}><summary>Voices${voices.length ? ` (${voices.length})` : ''}</summary>
+    <button class="cta" data-act="new">Start recording<span class="sq">${ICON.arrow}</span></button></div>`;
+}
+
+// The four-dot menu on Home: Voices and Settings live here.
+async function homeMenu(tab = S.menuTab || 'voices') {
+  S.menuTab = tab;
+  const voices = await db.listVoices();
+  let usage = '';
+  try { const e = await navigator.storage.estimate(); usage = `${(e.usage / 1e6).toFixed(0)} MB`; } catch {}
+  const body = tab === 'voices' ? `
     <div class="card">
       <p class="small dim" style="font-weight:400">Saved voices are recognised and named automatically in every new meeting. They are stored only on this phone.</p>
-      ${voices.map((v) => `<div class="row" style="margin:8px 0"><b class="grow">${esc(v.name)}${v.me ? ' <span class="badge">me</span>' : ''}</b><span class="small dim">${v.n || 1} sample${(v.n || 1) > 1 ? 's' : ''}</span><button class="ghost" data-act="voicecheck" data-id="${v.id}">Check</button><button class="ghost" data-act="voicedel" data-id="${v.id}">Remove</button></div>`).join('')}
+      ${voices.map((v) => `<div class="vrow"><div><b>${esc(v.name)}${v.me ? ' <span class="badge">me</span>' : ''}</b><span class="small dim">${v.n || 1} sample${(v.n || 1) > 1 ? 's' : ''}</span></div><div class="vbtns"><button class="ghost" data-act="voicerename" data-id="${v.id}">Rename</button><button class="ghost" data-act="voicecheck" data-id="${v.id}">Check</button><button class="ghost" data-act="voicedel" data-id="${v.id}">Remove</button></div></div>`).join('')}
       <button class="wide primary" data-act="voiceme">${voices.some((v) => v.me) ? 'Improve my voice with another sample' : 'Add my voice (15 seconds)'}</button>
       <p class="small dim" style="font-weight:400">Tap Check to listen to a few clips and confirm whether they are that person. Each answer makes the recognition more exact.</p>
       <p class="small dim" style="font-weight:400">To add someone else: open a transcript, tap their name, type who it is and choose Remember this voice.</p>
       <select data-set="voices"><option value="1" ${settings.voices ? 'selected' : ''}>Recognise saved voices: on</option><option value="0" ${settings.voices ? '' : 'selected'}>Recognise saved voices: off</option></select>
-    </div></details>
-    <details class="settings"><summary>Settings</summary>
+    </div>` : `
     <div class="card">
       <p class="small dim">Transcription quality</p>
       <select data-set="model">${MODELS.map(([v, l]) => `<option value="${v}" ${settings.model === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -232,8 +241,8 @@ async function renderHome() {
       <p class="small dim">${self.crossOriginIsolated ? 'Multi-core is active.' : settings.coi ? 'Multi-core starts after the app reloads once.' : ''}</p>
       <p class="small dim" style="font-weight:400">Everything is processed and stored on this phone. Models are downloaded once, then work offline.</p>
       <button class="wide" data-act="storage">Storage${usage ? `: ${usage} in total, models included` : ''}. See what takes space</button>
-    </div></details>
-    <button class="cta" data-act="new">Start recording<span class="sq">${ICON.arrow}</span></button></div>`;
+    </div>`;
+  sheet(`<h2>Menu</h2><div class="tabs menutabs"><button class="${tab === 'voices' ? 'on' : ''}" data-act="menutab" data-tab="voices">Voices${voices.length ? ` (${voices.length})` : ''}</button><button class="${tab === 'settings' ? 'on' : ''}" data-act="menutab" data-tab="settings">Settings</button></div>${body}`);
 }
 
 // Blue card for the carousel on the home screen.
@@ -242,7 +251,7 @@ function mcard(m, i) {
   const when = new Date(m.createdAt);
   const day = when.toDateString() === new Date().toDateString() ? when.toLocaleTimeString([], { timeStyle: 'short' }) : when.toLocaleDateString([], { day: 'numeric', month: 'short' });
   const bars = [20, 36, 52, 28, 44, 18, 34].map((h) => `<i style="height:${h}px"></i>`).join('');
-  const n = nOpen ? `<big>${nOpen}</big> / open task${nOpen === 1 ? '' : 's'}` : m.segments?.length ? 'Transcribed' : m.duration ? 'Not transcribed yet' : 'Not recorded';
+  const n = nOpen ? `<big>${nOpen}</big> / open task${nOpen === 1 ? '' : 's'}` : m.segments?.length ? 'Transcribed' : m.duration ? 'Not transcribed yet' : (m.attendees || []).length ? `Ready · ${m.attendees.length} ${m.attendees.length === 1 ? 'person' : 'people'}` : 'Ready to record';
   return `<button class="mcard ${i ? 'alt' : ''}" data-act="open" data-id="${m.id}"><span class="when"><span>${day}${m.duration ? ' · ' + fmtTime(m.duration) : ''}</span><span>${Object.keys(m.speakers || {}).length || ''}</span></span>
     <span class="bars" aria-hidden="true">${bars}</span><span><b>${esc(m.title)}</b><span class="n" style="display:block">${n}</span></span></button>`;
 }
@@ -504,7 +513,7 @@ async function startRec() {
   if (!(m.parts || []).length) m.parts = more ? [{ at: 0, wall: m.origAudio || m.fileCreated ? 0 : m.recStartedAt || 0 }] : [];
   if (more) { await dropOriginal(m); rememberSpeakers(m); }
   m.parts.push({ at: m.samples / SR, wall: Date.now() });
-  S.rec = rec; S.curSlide = 0; S.tickT = setInterval(tick, 1000); m.status = 'recording'; await save();
+  S.rec = rec; S.curSlide = 0; S.tickT = setInterval(tick, 1000); m.status = 'recording'; if (m.planned) { delete m.planned; m.createdAt = Date.now(); } await save();
   try { navigator.storage.persist?.(); } catch {}
   render();
 }
@@ -894,7 +903,7 @@ const actions = {
     render();
   },
   voiceme() {
-    S.voicesOpen = true;
+    S.menuTab = 'voices';
     sheet(`<h2>Add my voice</h2><p class="small dim">Hold the phone the way you do in meetings and talk normally for 15 seconds. Anything works: describe your day, or read an email aloud.</p>
       <input type="text" id="vname" value="Me" placeholder="Your name">
       <div class="timer" id="vtimer" style="font-size:40px">15</div><div class="meter"><i id="vmeter"></i></div>
@@ -910,9 +919,39 @@ const actions = {
       toast('Your voice is saved', 3000);
     } catch (e) { console.error(e); resetWorker(); toast('Could not save the voice: ' + e.message, 6000); }
     finally { try { localStorage.removeItem('crumb'); } catch {} }
-    closeSheet(); render();
+    closeSheet(); render(); homeMenu('voices');
   },
-  async voicedel(el) { if (!confirm('Remove this saved voice?')) return; S.voicesOpen = true; await db.deleteVoice(el.dataset.id); render(); },
+  async voicedel(el) { if (!confirm('Remove this saved voice?')) return; await db.deleteVoice(el.dataset.id); render(); homeMenu('voices'); },
+  homemenu() { homeMenu(); },
+  menutab(el) { homeMenu(el.dataset.tab); },
+  async voicerename(el) {
+    const v = (await db.listVoices()).find((x) => x.id === el.dataset.id); if (!v) return;
+    sheet(`<h2>Rename ${esc(v.name)}</h2><p class="small dim">The new name is used in new meetings, and replaces ${esc(v.name)} in meetings already on this phone.</p>
+      <input type="text" id="vrname" value="${esc(v.name)}" placeholder="Name" autocomplete="off">
+      <div class="row" style="margin-top:12px"><button class="grow" data-act="homemenu">Cancel</button><button class="primary grow" data-act="voicerename2" data-id="${v.id}">Save</button></div>`);
+    const inp = $('#vrname'); inp.focus(); inp.select();
+  },
+  async voicerename2(el) {
+    const v = (await db.listVoices()).find((x) => x.id === el.dataset.id); if (!v) return;
+    const name = $('#vrname').value.trim(); const old = v.name;
+    if (!name) return toast('Type a name');
+    if (name !== old) {
+      v.name = name; await db.putVoice(v);
+      let n = 0;
+      for (const m of await db.listMeetings()) {
+        let ch = false;
+        for (const k of Object.keys(m.speakers || {})) if (m.speakers[k] === old) { m.speakers[k] = name; ch = true; }
+        for (const a of m.attendees || []) if (a.voiceId === v.id || a.name === old) { a.name = name; ch = true; }
+        if (ch) { await db.putMeeting(m); n++; if (S.m?.id === m.id) S.m = m; }
+      }
+      toast(n ? `Renamed to ${name} in ${n} meeting${n === 1 ? '' : 's'}` : `Renamed to ${name}`, 3000);
+    }
+    render(); homeMenu('voices');
+  },
+  async plan() {
+    await actions.new();
+    S.m.title = 'Upcoming meeting'; S.m.planned = true; await save(); render();
+  },
   async spkset(el) {
     const m = S.m; let s = m.segments.find((x) => x.id == el.dataset.id); if (!s) return;
     let spk = el.dataset.spk;
