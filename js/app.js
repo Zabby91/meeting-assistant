@@ -323,23 +323,30 @@ function syncSheet() {
     <button class="wide" data-act="closesheet">Done</button>`);
 }
 
+const hourNow = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
 // ---- Home: the sun path (design option 2) -------------------------------------
 // A dotted arc for the day (6:00 to 22:00). The sun sits at the real time, today's meetings are dots on it
 // (filled once recorded). After 20:00 and before 6:00 the Home turns to night: a moon crosses the arc and fireflies glow.
-const hourNow = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
-const isNight = () => { const h = hourNow(); return h >= 19 || h < 7.5; };
-// Sky colours through the working day, one key per hour (top of screen, then the colour it fades into).
-const SKY = [[7.5, '#C9CFF5', '#EEF1FF'], [9, '#FFE3CC', '#EEF3FF'], [10, '#FFEBD9', '#F2F6FF'], [11, '#E4EEFF', '#F7FAFF'], [12, '#D6E6FF', '#FFFFFF'], [13, '#CFE2FF', '#FFFFFF'],
-  [14, '#D6E6FF', '#FFFFFF'], [15, '#E2EAFF', '#FFF8F0'], [16, '#FFE8D2', '#FFF4EA'], [17, '#FFD9BC', '#FFF0E6'], [18, '#FFC2A8', '#ECE4FF'], [19, '#C9B8F0', '#E9E2FF']];
+// Sky through the whole 24 hours (top of screen, the colour it fades into, the page base). The sun is out 9:00 to 19:00;
+// after that there is no sun or moon: the sky darkens until the small hours, then brightens again towards 9:00.
+const SKY = [[0, '#0B1236', '#121A45', '#0E1640'], [2.5, '#0A1032', '#111840', '#0D143B'], [5, '#16205A', '#202D6E', '#18225C'], [6.5, '#2E3E8C', '#4556A8', '#34449A'],
+  [7.75, '#8C9BE0', '#C3CCF2', '#DDE3F8'], [8.5, '#D9D6F2', '#F1F1FB', '#FFFFFF'], [9, '#FFE3CC', '#EEF3FF', '#FFFFFF'], [10, '#FFEBD9', '#F2F6FF', '#FFFFFF'], [11, '#E4EEFF', '#F7FAFF', '#FFFFFF'],
+  [12, '#D6E6FF', '#FFFFFF', '#FFFFFF'], [13, '#CFE2FF', '#FFFFFF', '#FFFFFF'], [14, '#D6E6FF', '#FFFFFF', '#FFFFFF'], [15, '#E2EAFF', '#FFF8F0', '#FFFFFF'], [16, '#FFE8D2', '#FFF4EA', '#FFFFFF'],
+  [17, '#FFD9BC', '#FFF0E6', '#FFFFFF'], [18, '#FFC2A8', '#ECE4FF', '#FFFFFF'], [19, '#9C8FD8', '#C9C0EE', '#E4E0F7'], [19.75, '#4A4F9E', '#5E64B0', '#4E559F'], [21, '#26306E', '#2E3A80', '#283270'],
+  [23, '#141C4C', '#1A2458', '#161E50'], [24, '#0B1236', '#121A45', '#0E1640']];
+const hex2 = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 function skyFor(h) {
-  const mix = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
-  if (h <= SKY[0][0] || h >= 19.5) return null; // night: navy theme
-  for (let i = 0; i < SKY.length - 1; i++) { const [h0, a0, b0] = SKY[i], [h1, a1, b1] = SKY[i + 1]; if (h <= h1) { const t = (h - h0) / (h1 - h0); return [mix(a0, a1, t), mix(b0, b1, t)]; } }
-  return SKY[SKY.length - 1].slice(1);
+  const mix = (a, b, t) => '#' + hex2(a).map((v, i) => Math.round(v * (1 - t) + hex2(b)[i] * t).toString(16).padStart(2, '0')).join('');
+  h = ((h % 24) + 24) % 24;
+  for (let i = 0; i < SKY.length - 1; i++) { const [h0, ...c0] = SKY[i], [h1, ...c1] = SKY[i + 1]; if (h <= h1) { const t = (h - h0) / (h1 - h0); return c0.map((c, k) => mix(c, c1[k], t)); } }
+  return SKY[0].slice(1);
 }
+const lum = (c) => { const [r, g, b] = hex2(c); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; };
+const isNight = () => lum(skyFor(hourNow())[0]) < 0.5; // white text once the sky is dark
+const sunUp = () => { const h = hourNow(); return h >= 9 && h < 19; };
 function paintSky() {
-  const sky = S.view === 'home' && !isNight() ? skyFor(hourNow()) : null;
-  document.body.style.background = sky ? `linear-gradient(180deg, ${sky[0]} 0, ${sky[1]} 340px, #FFFFFF 560px) no-repeat, #FFFFFF` : '';
+  const sky = S.view === 'home' ? skyFor(hourNow()) : null;
+  document.body.style.background = sky ? `linear-gradient(180deg, ${sky[0]} 0, ${sky[1]} 340px, ${sky[2]} 560px) no-repeat, ${sky[2]}` : '';
   document.documentElement.style.background = sky ? sky[0] : '';
   const tc = $('meta[name=theme-color]'); if (tc && sky) tc.content = sky[0];
 }
@@ -356,8 +363,8 @@ function sunPath(list) {
   }
   items.sort((a, b) => a.h - b.h);
   const dots = items.map(({ m, h: mh, done }) => { const [x, y] = P(dayU(mh)); return `<circle class="${done ? 'done' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5"><title>${esc(m.title)}</title></circle>`; }).join('');
-  const [ox, oy] = P(night ? (h >= 12 ? 1 : 0) : dayU(h)); // moon rests at the end of the day (evening) or its start (early morning)
-  const orb = night ? '<span class="moon"></span>' : '<span class="sun"><i></i></span>';
+  const [ox, oy] = P(dayU(h));
+  const orb = sunUp() ? '<span class="sun"><i></i></span>' : '';
   const extras = night
     ? [[18, 92], [42, 112], [68, 98], [90, 118]].map(([l, t], i) => `<i class="fly" style="left:${l}%;top:${t}px;animation-delay:${i * .6}s"></i>`).join('')
     : '<span class="bird"><svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true"><path d="M1 5 Q6 0 11 5 Q16 0 21 5"/></svg></span>';

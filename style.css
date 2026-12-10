@@ -397,7 +397,7 @@ html.fx-calm .sunpath * { animation: none !important; }
 
 /* Night Home (20:00 to 6:00) */
 body.night { background: #14204A; }
-body.night { background: linear-gradient(180deg, #14204A 0%, #1B2A63 360px, #14204A 100%) fixed; }
+
 .page.home.night { color: #fff; }
 .home.night .hello *, .home.night h1 { color: #fff; }
 .home.night .hello, .home.night .hello span:first-child, .home.night .sunlegend, .home.night .stat span, .home.night .meeting .dim, .home.night .sechead + p { color: #C9D5F5; }
@@ -412,3 +412,5 @@ body.night { background: linear-gradient(180deg, #14204A 0%, #1B2A63 360px, #142
 .home.night .micdock { background: linear-gradient(to top, #14204A 62%, rgba(20,32,74,0)); }
 .home.night .warn { color: var(--amber-ink); }
 html:has(body.night) { background: #14204A; }
+.home.night .micdock { background: none; }
+body.night .home .stat { background: rgba(255,255,255,.08); }
