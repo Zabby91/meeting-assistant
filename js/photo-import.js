@@ -62,6 +62,7 @@ export function placePhotos(m, times) {
     }
     return { start: ps[0].wall, inside: ok.filter(Boolean).length, secs };
   }
+  const dur = m.duration * 1000;
   const cands = [];
   if (m.recStartedAt) cands.push(m.recStartedAt);
   if (m.fileCreated) { cands.push(m.fileCreated); cands.push(m.fileCreated - dur); } // file stamped at the start, or at the end

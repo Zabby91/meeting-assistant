@@ -3,6 +3,7 @@ import { Recorder, wake, captureSnippet } from './recorder.js';
 import { importAudioFile } from './audio-import.js';
 import { photoTime, placePhotos } from './photo-import.js';
 import { autoTitle, titleFromReply } from './title.js';
+import { makeBackup, inspectBackup, restoreBackup } from './backup.js';
 import { listModels, deleteModels, meetingSizes, deleteOrphans } from './storage.js';
 import { wordsFromTsrp, segmentsFromWords, alignPastedText } from './transcript-import.js';
 import { transcribeMeeting, resetWorker, asrModel } from './transcribe.js';
@@ -244,6 +245,7 @@ async function homeMenu(tab = S.menuTab || 'voices') {
       <p class="small dim">${self.crossOriginIsolated ? 'Multi-core is active.' : settings.coi ? 'Multi-core starts after the app reloads once.' : ''}</p>
       <p class="small dim" style="font-weight:400">Everything is processed and stored on this phone. Models are downloaded once, then work offline.</p>
       <button class="wide" data-act="storage">Storage${usage ? `: ${usage} in total, models included` : ''}. See what takes space</button>
+      <button class="wide" data-act="backup">Back up or restore my meetings</button>
     </div>`;
   sheet(`<h2>Menu</h2><div class="tabs menutabs"><button class="${tab === 'voices' ? 'on' : ''}" data-act="menutab" data-tab="voices">Voices${voices.length ? ` (${voices.length})` : ''}</button><button class="${tab === 'settings' ? 'on' : ''}" data-act="menutab" data-tab="settings">Settings</button></div>${body}`);
 }
@@ -863,6 +865,60 @@ const actions = {
     c.i++; await vcShow();
   },
   vcdone() { vcFinish(); },
+  // Everything lives only inside this app on the phone: let the user keep a copy in Files / iCloud Drive.
+  async backup() {
+    const list = await db.listMeetings();
+    const aBytes = list.reduce((n, m) => n + (m.textOnly ? 0 : (m.samples || 0) * 2 + (m.origBytes || 0)), 0);
+    const sz = aBytes >= 1e9 ? (aBytes / 1e9).toFixed(1) + ' GB' : Math.round(aBytes / 1e6) + ' MB';
+    sheet(`<h2>Back up or restore</h2>
+      <p class="small dim">Your meetings exist only inside this app on this phone. A backup is one file you save to Files or iCloud Drive. It holds your meetings, transcripts, tasks, slides, photos and saved voices. The downloaded models are left out because they download again.</p>
+      <button class="primary wide" data-act="backup2">Back up without audio (small)</button>
+      ${aBytes > 1e5 ? `<button class="wide" data-act="backup2" data-audio="1">Back up with audio (about ${sz})</button>` : ''}
+      <p class="small dim">Without audio, restored meetings are text only: no playback. With audio the file is large and takes a while, so keep the app open.</p>
+      <button class="wide" data-act="restore">Restore from a backup file</button>
+      <button class="ghost wide" data-act="closesheet">Close</button>`);
+  },
+  async backup2(el) {
+    if (S.job || S.rec) return toast('Wait for the recording or processing to finish first');
+    const audioToo = !!el.dataset.audio;
+    sheet(`<h2>Making the backup</h2><p class="small dim" id="bkprog">Starting…</p>`);
+    try {
+      await wake.on();
+      const r = await makeBackup({ audio: audioToo }, (p) => { const e = $('#bkprog'); if (e) e.textContent = `${Math.round(p * 100)}%`; });
+      const d = new Date(), name = `meeting-notes-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}${audioToo ? '-with-audio' : ''}.zip`;
+      S.backupFile = new File([r.blob], name, { type: 'application/zip' });
+      const mb = S.backupFile.size >= 1e6 ? Math.round(S.backupFile.size / 1e6) + ' MB' : Math.max(1, Math.round(S.backupFile.size / 1e3)) + ' KB';
+      sheet(`<h2>Backup ready</h2><p class="small">${r.meetings} meeting${r.meetings === 1 ? '' : 's'} and ${r.voices} saved voice${r.voices === 1 ? '' : 's'}, ${mb}.</p>
+        <button class="primary wide" data-act="backupsave">Save it to Files</button>
+        <p class="small dim">In the share sheet choose Save to Files, then iCloud Drive or On My iPhone. The backup is not kept inside the app, so it is gone if you close this without saving.</p>
+        <button class="ghost wide" data-act="closesheet">Close</button>`);
+    } catch (e) { console.error(e); closeSheet(); toast('Could not make the backup: ' + e.message, 6000); }
+    finally { wake.off(); }
+  },
+  async backupsave() {
+    const f = S.backupFile; if (!f) return;
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f] }); return; }
+    } catch (e) { if (e.name === 'AbortError') return; console.warn(e); }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  },
+  restore() {
+    let inp = $('#file-backup');
+    if (!inp) { inp = document.createElement('input'); inp.type = 'file'; inp.id = 'file-backup'; inp.accept = '.zip,application/zip'; inp.hidden = true; document.body.appendChild(inp); inp.onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) restoreAsk(f); }; }
+    inp.click();
+  },
+  async restore2(el) {
+    const f = S.restoreFile; if (!f) return;
+    if (S.job || S.rec) return toast('Wait for the recording or processing to finish first');
+    sheet(`<h2>Restoring</h2><p class="small dim" id="bkprog">Starting…</p>`);
+    try {
+      await wake.on();
+      const r = await restoreBackup(f, { replace: !!el.dataset.replace }, (p) => { const e = $('#bkprog'); if (e) e.textContent = `${Math.round(p * 100)}%`; });
+      S.restoreFile = null; if (S.view !== 'home') { unloadAudio(); S.m = null; S.view = 'home'; } render();
+      sheet(`<h2>Restore finished</h2><p class="small">${r.added} meeting${r.added === 1 ? '' : 's'} added${r.replaced ? `, ${r.replaced} replaced` : ''}${r.kept ? `, ${r.kept} already on this phone left as they were` : ''}. ${r.voices} saved voice${r.voices === 1 ? '' : 's'} added.</p><button class="primary wide" data-act="closesheet">OK</button>`);
+    } catch (e) { console.error(e); closeSheet(); toast('Could not restore: ' + e.message, 6000); }
+    finally { wake.off(); }
+  },
   menu() {
     const m = S.m, has = (m.segments || []).length > 0;
     sheet(`<h2>${esc(m.title)}</h2>
@@ -1251,6 +1307,17 @@ function pasteZone(note) {
     if (!(await usePasted(files))) { z.textContent = ''; toast(files.length ? 'That file is not a PDF or PowerPoint' : 'The clipboard holds no file, only text or a link', 4500); }
   });
   z.addEventListener('beforeinput', (e) => { if (e.inputType !== 'insertFromPaste') e.preventDefault(); });
+}
+async function restoreAsk(f) {
+  try {
+    const man = await inspectBackup(f); S.restoreFile = f;
+    sheet(`<h2>Restore this backup?</h2>
+      <p class="small">Made on ${new Date(man.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}: ${man.meetings} meeting${man.meetings === 1 ? '' : 's'}, ${man.voices} saved voice${man.voices === 1 ? '' : 's'}, ${man.audio ? 'with audio' : 'without audio (meetings come back as text only)'}.</p>
+      <p class="small dim">Nothing on this phone is deleted. Meetings from the backup are added next to the ones you have.</p>
+      <button class="primary wide" data-act="restore2">Restore, keep my current version of meetings I already have</button>
+      <button class="wide" data-act="restore2" data-replace="1">Restore, and replace those with the backup's version</button>
+      <button class="ghost wide" data-act="closesheet">Cancel</button>`);
+  } catch (e) { toast('Could not read that file: ' + e.message, 6000); }
 }
 async function importDeckFile(f) {
   const m = S.m, kind = await deckKind(f);
