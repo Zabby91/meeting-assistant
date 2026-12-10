@@ -414,3 +414,13 @@ body.night { background: #14204A; }
 html:has(body.night) { background: #14204A; }
 .home.night .micdock { background: none; }
 body.night .home .stat { background: rgba(255,255,255,.08); }
+
+/* Open Tasks: fold a meeting open or shut */
+.athead[role=button] { cursor: pointer; }
+.athead .chev { font-size: 18px; line-height: 1; color: var(--dim); transition: transform .25s; margin-left: 2px; }
+.atgroup.shut .chev { transform: rotate(-90deg); }
+.atbody { display: block; }
+.atgroup .atbody { overflow: hidden; }
+.atgroup.shut .atbody { display: none; }
+.atopen { display: block; background: none; color: var(--acc); font-size: 13px; font-weight: 600; padding: 10px 0 8px; }
+.home.night .athead .chev { color: #C9D5F5; }

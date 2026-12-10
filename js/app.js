@@ -442,7 +442,7 @@ function taskRow(m, t, local, show = {}) {
 }
 function taskInner(m, tasks, v, isMe, local) {
   const sub = (label, n, extra = '', act = '') => `<div class="atsub" ${act}>${extra}<span class="grow">${label}</span><span>${n}</span></div>`;
-  const row = (t, show) => taskRow(m, t, local, show);
+  const row = (t, show) => taskRow(m, t, local, { meeting: false, ...show });
   let inner = '';
   if (v === 'time') {
     const xs = [...tasks].sort((p, q) => (p.t ?? 1e9) - (q.t ?? 1e9));
@@ -472,6 +472,7 @@ function taskInner(m, tasks, v, isMe, local) {
 const meChecker = (voices) => { const meName = (voices.find((x) => x.me) || {}).name; return (o) => !o || /^(me|you|io)$/i.test(o) || (meName && o.toLowerCase() === meName.toLowerCase()); };
 const viewSwitch = (v) => `<div class="atviews">${[['time', 'Time', ICON.clock], ['slide', 'Slide', ICON.slide], ['person', 'Person', ICON.person]].map(([k, l, ic]) => `<button class="${v === k ? 'on' : ''}" data-act="atview" data-v="${k}">${ic}${l}</button>`).join('')}</div>`;
 
+const atClosed = () => { try { return new Set(JSON.parse(localStorage.getItem('atClosed') || '[]')); } catch { return new Set(); } };
 async function renderAllTasks() {
   S.list = await db.listMeetings();
   const voices = await db.listVoices().catch(() => []);
@@ -484,7 +485,9 @@ async function renderAllTasks() {
   let body = '';
   for (const m of S.list) {
     const ts = (m.tasks || []).filter(keep); if (!ts.length) continue;
-    body += `<div class="atgroup"><div class="athead"><span class="grow"><b><button class="atlink" data-act="opentasks" data-id="${m.id}">${esc(m.title)} ›</button></b><span>${new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span></span><span class="n">${ts.filter((t) => !t.done).length} ${S.showDone ? '' : 'open'}</span></div>${taskInner(m, ts, v, isMe, false)}</div>`;
+    const shut = atClosed().has(m.id);
+    body += `<div class="atgroup ${shut ? 'shut' : ''}"><div class="athead" role="button" data-act="atfold" data-id="${m.id}" aria-expanded="${!shut}"><span class="grow"><b>${esc(m.title)}</b><span>${new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span></span><span class="n">${ts.filter((t) => !t.done).length} ${S.showDone ? '' : 'open'}</span><span class="chev" aria-hidden="true">⌄</span></div>
+      <div class="atbody">${taskInner(m, ts, v, isMe, false)}<button class="atopen" data-act="opentasks" data-id="${m.id}">Open this meeting ›</button></div></div>`;
   }
   app.innerHTML = `<div class="page alltasks">
     <div class="athero">
@@ -996,6 +999,7 @@ const actions = {
   },
   home() { if (S.rec) return; unloadAudio(); S.view = S.m && S.from ? S.from : 'home'; S.from = null; S.m = null; render(); window.scrollTo(0, 0); },
   alltasks() { S.view = 'alltasks'; render(); window.scrollTo(0, 0); },
+  atfold(el) { const c = atClosed(), id = el.dataset.id; c.has(id) ? c.delete(id) : c.add(id); try { localStorage.setItem('atClosed', JSON.stringify([...c])); } catch {} const g = el.closest('.atgroup'); g.classList.toggle('shut', c.has(id)); el.setAttribute('aria-expanded', !c.has(id)); },
   atview(el) { S.atView = el.dataset.v; try { localStorage.setItem('atView', S.atView); } catch {} render(); },
   allmeetings() { S.view = 'allmeetings'; S.mfilter = ''; render(); window.scrollTo(0, 0); },
   showdone() { S.showDone = !S.showDone; render(); },
