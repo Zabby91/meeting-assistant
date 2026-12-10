@@ -11,7 +11,7 @@ import { transcribeMeeting, resetWorker, asrModel } from './transcribe.js';
 import { detectSpeakers } from './speakers.js';
 import { reviewClips, clipPcm, applyReview, identifySpeakers, rememberSpeaker, enrollSample, MATCH } from './voices.js';
 import { getSlides, hasDeck, importPdf, importPptx, linkSlides } from './slides.js';
-import { buildPrompt, buildTaskPrompt, parseReply, fmtTime, groupTasks, tasksAsText } from './tasks.js';
+import { buildPrompt, buildTaskPrompt, buildTasksPrompt, parseReply, fmtTime, groupTasks, tasksAsText } from './tasks.js';
 import { fx } from './fx.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -754,7 +754,8 @@ function tabTasks() {
   const v = atViewNow(), isMe = meChecker(S.voices || []);
   return `<div class="mtasks"><div class="mthead"><div class="atcount"><big>${open}</big><span>open of ${m.tasks.length}<small>Tap a slide to see it, a time to hear it</small></span></div>${viewSwitch(v)}</div>
     <div class="atgroup">${taskInner(m, m.tasks, v, isMe, true)}</div></div>
-    <button class="primary wide" data-act="copytasks">Copy to-do list as text</button>
+    <button class="primary wide" data-act="multiprompt">Ask Claude to do several tasks</button>
+    <button class="wide" data-act="copytasks">Copy to-do list as text</button>
     <details><summary class="dim small" style="padding:10px 0">Redo the to-do list</summary>${stepsHtml}</details>`;
 }
 
@@ -1485,6 +1486,28 @@ const actions = {
     S.m.tasks = tasks; await save(); toast(tasks.length + ' tasks created'); render(); window.scrollTo(0, 0);
   },
   async toggle(el) { const t = S.m.tasks.find((x) => x.id == el.dataset.id); t.done = el.checked; await save(); el.closest('.task').classList.toggle('done', t.done); },
+  // Pick several tasks and copy one prompt that asks Claude to handle them together.
+  multiprompt() {
+    const m = S.m, ts = [...(m.tasks || [])].filter((t) => !t.done).sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9));
+    if (!ts.length) return toast('No open tasks to send');
+    sheet(`<h2>Which tasks should Claude do?</h2>
+      <p class="small dim">Tick the tasks, then copy one prompt for all of them. Claude will first say what it understood and ask you questions.</p>
+      <div class="row" style="gap:8px;margin:8px 0"><button data-act="mpall" data-v="1">Select all</button><button data-act="mpall" data-v="">Clear</button></div>
+      <div id="mplist">${ts.map((t) => `<label class="task" style="display:flex;gap:10px;align-items:flex-start;padding:8px 0"><input type="checkbox" class="mpick" value="${t.id}"><span class="grow">${esc(t.text)}<span class="small dim">${t.slide ? ` · Slide ${t.slide}` : ''}${t.owner ? ` · For ${esc(t.owner)}` : ''}</span></span></label>`).join('')}</div>
+      <button class="primary wide" data-act="multiprompt2" id="mpgo">Copy prompt</button>
+      <button class="ghost wide" data-act="closesheet">Cancel</button>`);
+  },
+  mpall(el) { document.querySelectorAll('#mplist .mpick').forEach((c) => (c.checked = !!el.dataset.v)); },
+  async multiprompt2() {
+    const ids = [...document.querySelectorAll('#mplist .mpick:checked')].map((c) => c.value);
+    if (!ids.length) return toast('Tick at least one task');
+    const m = S.m, ts = (m.tasks || []).filter((t) => ids.includes(String(t.id))).sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9));
+    await copy(buildTasksPrompt(m, ts));
+    const pics = ts.some((t) => { const s = t.slide ? getSlides(m).find((x) => x.n === t.slide) : null; return s && s.img; });
+    sheet(`<h2>Prompt for ${ts.length} task${ts.length > 1 ? 's' : ''} copied</h2><p class="small dim">Open a new chat in Claude and paste. Claude will first say what it understood and ask you questions before doing the work.${pics ? ' Tip: attach the deck or photos of the slides so Claude can see them.' : ''}</p>
+      <a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="primary wide">Open Claude</button></a>
+      <button class="wide" data-act="closesheet">Done</button>`);
+  },
   async taskprompt(el) {
     const t = S.m.tasks.find((x) => x.id == el.dataset.id); if (!t) return;
     await copy(buildTaskPrompt(S.m, t));

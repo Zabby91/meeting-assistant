@@ -163,3 +163,45 @@ export function buildTaskPrompt(m, task) {
   L.push('', 'Reply in the language of the transcript.');
   return L.join('\n');
 }
+
+// One prompt asking Claude to carry out several chosen tasks from the same meeting.
+export function buildTasksPrompt(m, tasks) {
+  if (tasks.length === 1) return buildTaskPrompt(m, tasks[0]);
+  const slides = getSlides(m);
+  const name = (i) => (m.speakers && m.speakers[i]) || 'Speaker ' + (i + 1);
+  const L = [];
+  L.push(`I need your help carrying out ${tasks.length} action items from a meeting. Everything you need to know about them is below.`);
+  L.push('', '## Context');
+  L.push(`Meeting: ${m.title || 'Untitled'} (${new Date(m.createdAt).toLocaleDateString([], { dateStyle: 'medium' })})`);
+  if (m.about) L.push(`What it was about: ${m.about}`);
+  L.push('', '## The tasks');
+  tasks.forEach((t, i) => {
+    L.push(`${i + 1}. ${t.text}`);
+    if (t.owner) L.push(`   Owner: ${t.owner}`);
+    if (t.by) L.push(`   Requested by: ${t.by}`);
+    if (t.quote) L.push(`   What was said: "${t.quote}"`);
+    if (t.slide) { const s = slides.find((x) => x.n === t.slide); L.push(`   Slide concerned: slide ${t.slide}${s && s.source !== 'photo' && s.source !== 'prephoto' && s.title ? ' — "' + s.title + '"' : ''}`); }
+    if (t.t !== null && t.t !== undefined) L.push(`   Raised at [${fmtTime(t.t)}] in the transcript`);
+  });
+  const nums = [...new Set(tasks.filter((t) => t.slide).map((t) => t.slide))].sort((a, b) => a - b);
+  const withText = nums.map((n) => slides.find((x) => x.n === n)).filter((s) => s && s.text);
+  if (withText.length) {
+    L.push('', '## Current text on the slides concerned');
+    for (const s of withText) L.push(`Slide ${s.n}:`, ...s.text.split('\n').filter(Boolean).map((x) => '> ' + x));
+  }
+  if (nums.length > withText.length) L.push('', 'I do not have the text of every slide here. If I attached photos or the deck, use them; if not and you need a slide, ask me for it.');
+  // transcript around each task, merged where the windows overlap
+  const wins = tasks.filter((t) => t.t !== null && t.t !== undefined).map((t) => [t.t - 45, t.t + 75]).sort((a, b) => a[0] - b[0]);
+  const merged = []; for (const w of wins) { const l = merged[merged.length - 1]; if (l && w[0] <= l[1]) l[1] = Math.max(l[1], w[1]); else merged.push([...w]); }
+  if (merged.length && (m.segments || []).length) {
+    L.push('', '## What was said around those moments', '(automatic transcript, so expect some mis-heard words)');
+    merged.forEach((w, i) => { if (i) L.push('[…]'); for (const x of m.segments) if (x.end >= w[0] && x.start <= w[1]) L.push(`[${fmtTime(x.start)}] ${name(x.spk)}: ${x.text}`); });
+  }
+  L.push('', '## How I want you to work');
+  L.push('1. First, tell me briefly, task by task, what you understand each one to be and what the finished result should look like. Say if some tasks belong together or depend on each other, and propose the order to do them in.');
+  L.push('2. Then ask me questions before doing any of the work. You can and should ask whenever something is unclear, ambiguous or missing, using what you know about this kind of task and the context above: for example the exact wording or numbers wanted, the audience, the source data, the format, the deadline, or a file you need me to attach. Group the questions by task number, keep them specific, and only ask what you really need.');
+  L.push('3. Wait for my answers. Do not guess and do not start until I have replied.');
+  L.push('4. Then do the tasks one at a time, in the agreed order, and give me for each a result I can use directly (for a slide change: the exact new text, numbers or layout to put on the slide). Label each result with its task number and list any assumptions you still had to make.');
+  L.push('', 'Reply in the language of the transcript.');
+  return L.join('\n');
+}
