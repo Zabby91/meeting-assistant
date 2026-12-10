@@ -249,7 +249,7 @@ button.stat { text-align: left; color: inherit; font: inherit; display: block; w
 .micdock { position: fixed; left: 0; right: 0; bottom: calc(14px + var(--sab)); z-index: 8; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 .micdock > * { pointer-events: auto; }
 .micdock .lbl { font-size: 13px; font-weight: 600; color: var(--txt); background: rgba(255,255,255,.9); padding: 2px 10px; border-radius: 10px; }
-.page.home { padding-bottom: 170px; }
+.page.home { padding-bottom: 40px; }
 
 /* Get ready page (unrecorded meeting): blue header, rows, mic at the bottom */
 .page.prep { padding-top: 0; padding-bottom: 190px; }
@@ -287,3 +287,7 @@ button.link { background: none; color: var(--acc); font-weight: 600; font-size: 
 .prephead .about textarea { min-height: 3.2em; }
 .micdock { bottom: 0; padding: 34px 0 calc(14px + var(--sab)); background: linear-gradient(to top, #fff 62%, rgba(255,255,255,0)); }
 .micdock .lbl { background: none; padding: 0; }
+.micbig { width: 66px; height: 66px; box-shadow: 0 10px 22px rgba(31,85,214,.35); }
+.micbig svg.i { width: 26px; height: 26px; }
+.micdock { gap: 6px; padding-top: 26px; }
+.page.prep { padding-bottom: 160px; }
