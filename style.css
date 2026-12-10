@@ -216,3 +216,7 @@ button.stat { text-align: left; color: inherit; font: inherit; display: block; w
 .meeting { touch-action: pan-y; position: relative; }
 .meeting.swipe-del { background: #ffd9d6; }
 .meeting.swipe-del::before { content: 'Release to delete'; position: absolute; right: -150px; top: 50%; transform: translateY(-50%); width: 140px; text-align: left; color: #c0271d; font-weight: 700; font-size: 14px; }
+/* long automatic titles: clamp cleanly */
+.mcard b { max-height: none; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.meeting b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.thead .n { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
