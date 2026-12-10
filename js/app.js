@@ -208,7 +208,7 @@ function render() {
   syncPill();
   const live = S.view === 'meeting' && !!S.rec && S.tab === 'record';
   document.body.classList.toggle('live', live);
-  if (S.view !== 'home') document.body.classList.remove('night');
+  if (S.view !== 'home') { document.body.classList.remove('night'); document.body.style.background = ''; document.documentElement.style.background = ''; }
   const tc = $('meta[name=theme-color]'); if (tc) tc.content = live ? '#1F55D6' : S.view === 'home' && isNight() ? '#14204A' : '#FFFFFF';
   if (S.view === 'home') return renderHome();
   if (S.view === 'alltasks') return renderAllTasks();
@@ -230,6 +230,7 @@ async function renderHome() {
   const cards = [...planned, ...S.list.filter((m) => !planned.includes(m))].slice(0, 30);
   const night = isNight();
   document.body.classList.toggle('night', night);
+  setTimeout(paintSky);
   app.innerHTML = `<div class="page home${night ? ' night' : ''}">
     <div class="homebar"><div class="hello">${new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · ${greeting()}</div><button class="iconbtn sqbtn" data-act="homemenu" aria-label="Menu: voices and settings">${ICON.dots}</button></div>
     <h1>Your<br><span class="lt">Meetings</span></h1>
@@ -325,11 +326,27 @@ function syncSheet() {
 // ---- Home: the sun path (design option 2) -------------------------------------
 // A dotted arc for the day (6:00 to 22:00). The sun sits at the real time, today's meetings are dots on it
 // (filled once recorded). After 20:00 and before 6:00 the Home turns to night: a moon crosses the arc and fireflies glow.
-const isNight = () => { const h = new Date().getHours(); return h >= 20 || h < 6; };
+const hourNow = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
+const isNight = () => { const h = hourNow(); return h >= 19 || h < 7.5; };
+// Sky colours through the working day, one key per hour (top of screen, then the colour it fades into).
+const SKY = [[7.5, '#C9CFF5', '#EEF1FF'], [9, '#FFE3CC', '#EEF3FF'], [10, '#FFEBD9', '#F2F6FF'], [11, '#E4EEFF', '#F7FAFF'], [12, '#D6E6FF', '#FFFFFF'], [13, '#CFE2FF', '#FFFFFF'],
+  [14, '#D6E6FF', '#FFFFFF'], [15, '#E2EAFF', '#FFF8F0'], [16, '#FFE8D2', '#FFF4EA'], [17, '#FFD9BC', '#FFF0E6'], [18, '#FFC2A8', '#ECE4FF'], [19, '#C9B8F0', '#E9E2FF']];
+function skyFor(h) {
+  const mix = (a, b, t) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
+  if (h <= SKY[0][0] || h >= 19.5) return null; // night: navy theme
+  for (let i = 0; i < SKY.length - 1; i++) { const [h0, a0, b0] = SKY[i], [h1, a1, b1] = SKY[i + 1]; if (h <= h1) { const t = (h - h0) / (h1 - h0); return [mix(a0, a1, t), mix(b0, b1, t)]; } }
+  return SKY[SKY.length - 1].slice(1);
+}
+function paintSky() {
+  const sky = S.view === 'home' && !isNight() ? skyFor(hourNow()) : null;
+  document.body.style.background = sky ? `linear-gradient(180deg, ${sky[0]} 0, ${sky[1]} 340px, #FFFFFF 560px) no-repeat, #FFFFFF` : '';
+  document.documentElement.style.background = sky ? sky[0] : '';
+  const tc = $('meta[name=theme-color]'); if (tc && sky) tc.content = sky[0];
+}
 function sunPath(list) {
   const now = new Date(), h = now.getHours() + now.getMinutes() / 60, night = isNight();
   const P = (u) => { u = Math.max(0, Math.min(1, u)); const x = (1 - u) ** 2 * 20 + 2 * (1 - u) * u * 175 + u * u * 330, y = (1 - u) ** 2 * 110 + 2 * (1 - u) * u * -20 + u * u * 110; return [x, y]; };
-  const dayU = (hh) => (hh - 6) / 16;
+  const dayU = (hh) => (hh - 9) / 10; // the arc runs from 9:00 to 19:00
   const today = now.toDateString();
   const hourOf = (t) => { const d = new Date(t); return d.getHours() + d.getMinutes() / 60; };
   const items = [];
@@ -339,7 +356,7 @@ function sunPath(list) {
   }
   items.sort((a, b) => a.h - b.h);
   const dots = items.map(({ m, h: mh, done }) => { const [x, y] = P(dayU(mh)); return `<circle class="${done ? 'done' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5"><title>${esc(m.title)}</title></circle>`; }).join('');
-  const [ox, oy] = P(night ? (h >= 20 ? (h - 20) / 10 : (h + 4) / 10) : dayU(h));
+  const [ox, oy] = P(night ? (h >= 12 ? 1 : 0) : dayU(h)); // moon rests at the end of the day (evening) or its start (early morning)
   const orb = night ? '<span class="moon"></span>' : '<span class="sun"><i></i></span>';
   const extras = night
     ? [[18, 92], [42, 112], [68, 98], [90, 118]].map(([l, t], i) => `<i class="fly" style="left:${l}%;top:${t}px;animation-delay:${i * .6}s"></i>`).join('')
@@ -351,7 +368,7 @@ function sunPath(list) {
     : night ? 'No meetings today. Rest well.' : 'No meetings today yet.';
   return `<div class="sunpath" aria-hidden="true">
     <svg viewBox="0 0 350 140" preserveAspectRatio="none"><path class="arc" d="M20 110 Q175 -20 330 110"/>${dots}
-      <text x="20" y="132">6</text><text x="175" y="132">14</text><text x="330" y="132">22</text></svg>
+      <text x="20" y="132">9</text><text x="175" y="132">14</text><text x="330" y="132">19</text></svg>
     <span class="orb" style="left:${(ox / 350 * 100).toFixed(2)}%;top:${oy.toFixed(0)}px">${orb}</span>${extras}
   </div><div class="sunlegend">${next ? `Next: <b>${esc(next.m.title)}</b> at ${fmt(next.h)}` : legend}</div>`;
 }
