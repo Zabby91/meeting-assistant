@@ -65,6 +65,17 @@ export const db = {
     return new Blob([v.buf], { type: v.type });
   },
 
+  // Drop the decoded audio and the original file; the meeting record, deck pages and photos stay.
+  async removeAudio(id) {
+    const d = await open();
+    await new Promise((resolve, reject) => {
+      const tx = d.transaction(['chunks', 'blobs'], 'readwrite');
+      tx.objectStore('chunks').delete(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]));
+      tx.objectStore('blobs').delete(id + '/orig');
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error);
+    });
+  },
   async deleteMeeting(id) {
     const d = await open();
     const m = await this.getMeeting(id);

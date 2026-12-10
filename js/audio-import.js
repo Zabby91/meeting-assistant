@@ -67,6 +67,9 @@ async function parseMp4(file) {
   }
   if (!isMp4 || !moov || moov.len > 200e6) return null;
   const dv = await readAt(file, moov.pos, moov.len);
+  // when the recording was made (seconds since 1904, UTC), used to place photos by their time
+  let created = 0;
+  try { const mv = child(dv, { start: 0, end: dv.byteLength }, 'mvhd'); if (mv) { const secs = dv.getUint8(mv.start) === 1 ? Number(dv.getBigUint64(mv.start + 4)) : dv.getUint32(mv.start + 4); if (secs > 3e9) created = (secs - 2082844800) * 1000; } } catch {}
   for (const trak of boxes(dv, 0, dv.byteLength)) {
     if (trak.type !== 'trak') continue;
     const mdia = child(dv, trak, 'mdia'); if (!mdia) continue;
@@ -82,7 +85,7 @@ async function parseMp4(file) {
       const udta = child(dv, trak, 'udta'), tb = udta && child(dv, udta, 'tsrp');
       if (tb) { const txt = new TextDecoder().decode(new Uint8Array(dv.buffer, dv.byteOffset + tb.start, tb.end - tb.start)); const at = txt.indexOf('{'); if (at >= 0) tsrp = JSON.parse(txt.slice(at, txt.lastIndexOf('}') + 1)); }
     } catch (e) { console.warn('embedded transcript unreadable', e); }
-    if (fmt !== 'mp4a') return { n: 0, tsrp, fmt }; // e.g. lossless: let the browser decode the file as a whole
+    if (fmt !== 'mp4a') return { n: 0, tsrp, fmt, created }; // e.g. lossless: let the browser decode the file as a whole
     // AudioSpecificConfig lives in esds: ES_Descriptor(03) > DecoderConfigDescriptor(04) > DecoderSpecificInfo(05)
     let aot = 2, freqIdx = 4, chan = 1, rate = 44100, asc = null;
     for (let p = stsd.start + 16; p + 4 < stsd.end && !asc; p++) {
@@ -124,7 +127,7 @@ async function parseMp4(file) {
       for (let c = first; c < next && s < n; c++) { let o = chOff(c); for (let k = 0; k < per && s < n; k++) { offs[s] = o; o += sizes[s]; s++; } }
     }
     if (freqIdx === 15) { const i = FREQS.indexOf(rate); freqIdx = i >= 0 ? i : 4; }
-    return { sizes, offs, n: s, aot: aot >= 1 && aot <= 4 ? aot : 2, aotRaw, freqIdx, chan, rate, asc, tsrp };
+    return { sizes, offs, n: s, aot: aot >= 1 && aot <= 4 ? aot : 2, aotRaw, freqIdx, chan, rate, asc, tsrp, created };
   }
   throw new Error('no audio track found in this file');
 }
@@ -232,6 +235,8 @@ export async function importAudioFile(m, file, onProgress = () => {}) {
   let info = null;
   try { info = await parseMp4(file); } catch (e) { if (/not supported|no audio/.test(e.message)) throw e; }
   const tsrp = (info && info.tsrp) || null;
+  if (info && info.created) m.fileCreated = info.created;
+  if (file.lastModified) m.fileModified = file.lastModified;
   if (info && info.n > 0) {
     try { if (await importMp4WebCodecs(m, file, info, onProgress)) return tsrp; } catch (e) { console.warn('WebCodecs import failed, using fallback', e); }
     await importMp4(m, file, info, onProgress);

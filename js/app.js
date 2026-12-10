@@ -1,8 +1,10 @@
 import { db, buildWav, readPcm, SR } from './db.js';
 import { Recorder, wake, captureSnippet } from './recorder.js';
 import { importAudioFile } from './audio-import.js';
+import { photoTime, placePhotos } from './photo-import.js';
+import { listModels, deleteModels, meetingSizes, deleteOrphans } from './storage.js';
 import { wordsFromTsrp, segmentsFromWords, alignPastedText } from './transcript-import.js';
-import { transcribeMeeting, resetWorker } from './transcribe.js';
+import { transcribeMeeting, resetWorker, asrModel } from './transcribe.js';
 import { detectSpeakers } from './speakers.js';
 import { identifySpeakers, rememberSpeaker, enrollSample, MATCH } from './voices.js';
 import { getSlides, hasDeck, importPdf, importPptx, linkSlides } from './slides.js';
@@ -69,7 +71,7 @@ function ensureAudio(silent) {
 }
 async function ensureAudio2(silent) {
   const m = S.m;
-  if (!m || !m.samples || (P.id === m.id && P.url)) return;
+  if (!m || !m.samples || m.textOnly || (P.id === m.id && P.url)) return;
   if (P.url) URL.revokeObjectURL(P.url);
   if (!silent) toast('Preparing audio…');
   const orig = m.origAudio ? await db.getBlob(m.origAudio) : null;
@@ -81,6 +83,7 @@ async function ensureAudio2(silent) {
 }
 async function jump(t) {
   if (!S.m || !S.m.samples || S.rec) return;
+  if (S.m.textOnly) return toast('The audio of this meeting was removed');
   // play() must start inside the tap on iOS, so kick it off before any long await when possible
   if (P.id !== S.m.id) await ensureAudio();
   if (!S.m) return;
@@ -121,7 +124,7 @@ const spkIds = (m) => { const ids = [...new Set((m.segments || []).map((s) => s.
 const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
 
 function render() {
-  $('#playerbar').hidden = !(S.view === 'meeting' && S.m && S.m.samples > 0 && !S.rec);
+  $('#playerbar').hidden = !(S.view === 'meeting' && S.m && S.m.samples > 0 && !S.m.textOnly && !S.rec);
   const live = S.view === 'meeting' && !!S.rec && S.tab === 'record';
   document.body.classList.toggle('live', live);
   const tc = $('meta[name=theme-color]'); if (tc) tc.content = live ? '#4C2FD1' : '#F6F5FB';
@@ -174,6 +177,7 @@ async function renderHome() {
       <select data-set="coi"><option value="1" ${settings.coi ? 'selected' : ''}>Multi-core (faster)</option><option value="0" ${settings.coi ? '' : 'selected'}>Single-core (use if transcription fails)</option></select>
       <p class="small dim">${self.crossOriginIsolated ? 'Multi-core is active.' : settings.coi ? 'Multi-core starts after the app reloads once.' : ''}</p>
       <p class="small dim" style="font-weight:400">Everything is processed and stored on this phone. Models are downloaded once, then work offline.${usage ? ` ${usage} used.` : ''}</p>
+      <button class="wide" data-act="storage">Storage${usage ? `: ${usage} used` : ''}. See what takes space</button>
     </div></details></div>`;
 }
 
@@ -296,6 +300,10 @@ function tabRecord() {
       <button class="ghost wide" data-act="audiofile">Use an existing audio file instead</button>
       <button class="ghost wide" data-act="sample">Try it with an 11-second sample</button>`;
   }
+  if (m.textOnly) return `<div class="card"><b>Text only</b><p class="dim small">The audio of this ${fmtTime(m.duration)} meeting was removed to save space. The transcript, speakers, tasks and slides are kept.</p>${snapsHtml(m)}
+      <button class="primary wide" data-act="tab" data-tab="transcript">Open transcript</button></div>
+    <button class="wide" data-act="addphotos">Add slide photos or screenshots</button>
+    ${!deck ? `<button class="wide" data-act="deck">Import deck (PDF / PPTX)</button>` : ''}`;
   const done = m.transcribedSamples >= m.samples;
   const started = (m.transcribedSamples || 0) > 0;
   return `<div class="card"><b>Recording saved</b><p class="dim small">${fmtTime(m.duration)} of audio · ${(m.marks || []).filter((k) => k.img).length} slide photos${deck ? ` · deck with ${m.slides.length} slides` : ''}</p>${snapsHtml(m)}</div>
@@ -306,6 +314,7 @@ function tabRecord() {
          <p class="small dim center">Runs on the phone, no internet needed after the first model download. Plug in for long meetings.</p>
          <button class="wide" data-act="pastetranscript">Paste a transcript I already have</button>`}
     ${m.lastError ? `<div class="warn">Last attempt failed: ${esc(m.lastError)}</div>` : ''}
+    <button class="wide" data-act="addphotos">Add slide photos or screenshots</button>
     ${!deck ? `<button class="wide" data-act="deck">Import deck (PDF / PPTX)</button>` : ''}`;
 }
 
@@ -346,7 +355,8 @@ function tabSlides() {
   const m = S.m, slides = getSlides(m), deck = hasDeck(m);
   const photos = (m.marks || []).filter((k) => k.img);
   const nTasks = (n) => (m.tasks || []).filter((t) => t.slide === n).length;
-  let h = `<button class="wide" data-act="deck">${deck ? 'Replace deck' : 'Import deck (PDF / PPTX)'}</button>`;
+  let h = `<button class="wide" data-act="deck">${deck ? 'Replace deck' : 'Import deck (PDF / PPTX)'}</button>
+    ${m.samples && !S.rec ? `<button class="wide" data-act="addphotos">Add slide photos or screenshots</button>` : ''}`;
   if (deck) h += `<p class="small dim">${esc(m.deckName)} · ${slides.length} slides${slides[0].source === 'pptx' ? ' · PowerPoint files show text only; export to PDF to see the slides' : ''}</p>`;
   if (!slides.length) return h + `<p class="dim center" style="margin-top:30px">No slides yet. Import the deck, or snap photos of the screen while recording.</p>`;
   if (deck && photos.length) {
@@ -401,6 +411,7 @@ async function startRec() {
   m.chunkOffsets = m.chunkOffsets || []; m.samples = m.samples || 0; m.marks = m.marks || [];
   const rec = new Recorder(m, tick);
   try { await rec.start(); } catch (e) { toast('Microphone not available: ' + e.message, 5000); return; }
+  if (!m.recStartedAt) m.recStartedAt = Date.now();
   S.rec = rec; S.curSlide = 0; S.tickT = setInterval(tick, 1000); m.status = 'recording'; await save();
   try { navigator.storage.persist?.(); } catch {}
   render();
@@ -452,6 +463,36 @@ $('#camshot').onclick = async () => {
   if (navigator.vibrate) navigator.vibrate(20);
 };
 $('#camclose').onclick = closeCamera;
+// Photos or screenshots taken outside the app: placed on the recording by the time they were taken.
+$('#file-photos').onchange = async (e) => {
+  const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+  const m = S.m; if (!m || !m.samples) return toast('Record or import the audio first');
+  toast(`Adding ${files.length} photo${files.length > 1 ? 's' : ''}…`, 60000);
+  const info = []; for (const f of files) info.push(await photoTime(f));
+  const place = placePhotos(m, info.map((x) => x.t));
+  m.marks = m.marks || [];
+  let n = 0;
+  for (let i = 0; i < files.length; i++) {
+    const bmp = await createImageBitmap(files[i]).catch(() => null);
+    if (!bmp) continue; // e.g. a format this browser cannot show
+    const sc = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82));
+    const key = `${m.id}/snap/${Date.now()}-${i}`;
+    await db.putBlob(key, blob);
+    let t = place.secs[i]; while (m.marks.some((x) => x.img && x.t === t)) t += 0.01; // keep times unique
+    m.marks.push({ t, img: key, slide: null, at: info[i].t, src: info[i].src }); n++;
+  }
+  m.marks.sort((a, b) => a.t - b.t);
+  if ((m.segments || []).length) linkSlides(m);
+  await save();
+  const outside = files.length - place.inside, guessed = info.filter((x) => x.src === 'file').length;
+  closeSheet(); render();
+  if (!n) return toast('Could not read those images', 4000);
+  if (outside > 0 || guessed > 0) sheet(`<h2>${n} photo${n > 1 ? 's' : ''} added</h2><p class="small dim">${outside > 0 ? `${outside} of them ${outside > 1 ? 'were' : 'was'} not taken during this recording as far as the app can tell, so ${outside > 1 ? 'they sit' : 'it sits'} at the start or the end. ` : ''}${guessed > 0 ? `${guessed} had no capture time inside the file or its name, so the file date was used. ` : ''}To fix a photo, open the Slides tab, play the recording to the right moment, tap the photo and choose Move.</p><button class="primary wide" data-act="closesheet">OK</button>`);
+  else toast(`${n} photo${n > 1 ? 's' : ''} placed on the recording`, 3000);
+};
 $('#file-photo').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   const t = S.rec ? S.rec.seconds : 0;
@@ -549,13 +590,52 @@ const actions = {
     sheet(`<h2>Meeting name</h2><input type="text" id="nm" value="${esc(S.m.title)}"><button class="primary wide" data-act="rename2">Save</button>`);
   },
   async rename2() { const v = $('#nm').value.trim(); if (v) { S.m.title = v; await save(); } closeSheet(); render(); },
+  // What takes space on the phone, with a way to free it.
+  async storage() {
+    sheet('<h2>Storage</h2><p class="small dim">Measuring…</p>');
+    const mb = (n) => (!n ? '0 MB' : n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
+    const [models, ms, list] = [await listModels().catch(() => []), await meetingSizes().catch(() => ({ sizes: {}, orphans: { bytes: 0, keys: [] } })), await db.listMeetings()];
+    S.orphans = ms.orphans.keys;
+    const inUse = new Set([asrModel(settings)]); if (settings.voices || settings.neural) inUse.add('Xenova/wavlm-base-plus-sv');
+    const label = (id) => (id === 'Xenova/wavlm-base-plus-sv' ? 'Voice recognition model' : id === 'other' ? 'Other downloaded files' : 'Speech model: ' + id.split('/')[1].replace('whisper-', ''));
+    const mTot = models.reduce((n, x) => n + x.bytes, 0);
+    const rows = list.map((m) => { const z = ms.sizes[m.id] || { audio: 0, files: 0 }; return { m, n: z.audio + z.files }; }).sort((a, b) => b.n - a.n);
+    const meetTot = rows.reduce((n, x) => n + x.n, 0);
+    const unused = models.filter((x) => !inUse.has(x.id));
+    sheet(`<h2>Storage</h2>
+      <p class="small dim">Models are downloaded once and shared by all meetings. They are what takes most of the space, not the meetings.</p>
+      <h3>Models: ${mb(mTot)}</h3>
+      ${models.length ? models.map((x) => `<div class="row" style="display:flex;align-items:center;gap:8px;margin:6px 0"><span style="flex:1">${esc(label(x.id))}${inUse.has(x.id) ? ' <span class="small dim">(in use)</span>' : ''}<br><span class="small dim">${mb(x.bytes)}</span></span><button data-act="modeldel" data-id="${esc(x.id)}">Delete</button></div>`).join('') : '<p class="small dim">None downloaded.</p>'}
+      ${unused.length ? `<button class="primary wide" data-act="modeldel" data-id="${esc(unused.map((x) => x.id).join(','))}">Delete the ${unused.length} I am not using (${mb(unused.reduce((n, x) => n + x.bytes, 0))})</button>` : ''}
+      <h3>Meetings: ${mb(meetTot)}</h3>
+      ${rows.length ? rows.map((x) => `<div class="small" style="display:flex;gap:8px;margin:4px 0"><span style="flex:1">${esc(x.m.title)}</span><span class="dim">${mb(x.n)}</span></div>`).join('') : '<p class="small dim">No meetings yet.</p>'}
+      ${ms.orphans.bytes > 1e5 ? `<button class="wide" data-act="orphandel">Clear ${mb(ms.orphans.bytes)} left over from deleted or interrupted imports</button>` : ''}
+      <p class="small dim">A deleted model is downloaded again the next time it is needed. To free a meeting's space, open it and use the menu: Remove audio, keep text, or Delete meeting.</p>
+      <button class="wide" data-act="closesheet">Done</button>`);
+  },
+  async modeldel(el) { await deleteModels(el.dataset.id.split(',')); resetWorker('stopped'); toast('Deleted'); actions.storage(); },
+  async orphandel() { await deleteOrphans(S.orphans || []); toast('Cleared'); actions.storage(); },
+  slim() {
+    sheet(`<h2>Remove audio, keep text?</h2>
+      <p class="small"><b>Kept:</b> the transcript, who said what, the to-do list, the slides and slide photos, and which slide each line belongs to.</p>
+      <p class="small"><b>Gone for good:</b> the recording. You can no longer play it, tap a line or a task to hear that moment, transcribe it again, re-run speaker detection, or save a voice from this meeting. Check the transcript and the speaker names first, because you cannot listen back to fix them later.</p>
+      <p class="small dim">If the recording came from Voice Memos, the original is still in Voice Memos or Files unless you delete it there.</p>
+      <button class="wide danger" data-act="slim2">Remove the audio</button>
+      <button class="wide" data-act="closesheet">Cancel</button>`);
+  },
+  async slim2() {
+    const m = S.m; if (S.job && S.job.id === m.id) return toast('Wait for processing to finish first');
+    unloadAudio(); await db.removeAudio(m.id);
+    m.textOnly = true; delete m.origAudio; await save(); closeSheet(); render(); toast('Audio removed, text kept');
+  },
   menu() {
     const m = S.m, has = (m.segments || []).length > 0;
     sheet(`<h2>${esc(m.title)}</h2>
-      ${has ? `<p class="small dim">How many people spoke? Re-runs speaker detection.</p><div class="pick">${[0, 1, 2, 3, 4, 5, 6].map((n) => `<button data-act="spkcount" data-n="${n}">${n || 'Auto'}</button>`).join('')}</div>
+      ${has && !m.textOnly ? `<p class="small dim">How many people spoke? Re-runs speaker detection.</p><div class="pick">${[0, 1, 2, 3, 4, 5, 6].map((n) => `<button data-act="spkcount" data-n="${n}">${n || 'Auto'}</button>`).join('')}</div>
       <button class="wide" data-act="retranscribe">Transcribe again (uses current settings)</button>
-      <button class="wide" data-act="copytranscript">Copy transcript</button>` : ''}
-      ${m.samples ? `<button class="wide" data-act="hear">Check audio: play 20 s as the app hears it</button>` : ''}
+      ` : ''}${has ? `<button class="wide" data-act="copytranscript">Copy transcript</button>` : ''}
+      ${has && m.samples && !m.textOnly ? `<button class="wide" data-act="slim">Remove audio, keep text</button>` : ''}
+      ${m.samples && !m.textOnly ? `<button class="wide" data-act="hear">Check audio: play 20 s as the app hears it</button>` : ''}
       <button class="wide danger" data-act="delete">Delete meeting</button>`);
   },
   // Diagnostic: plays the audio the transcription actually receives, from the current player position.
@@ -631,6 +711,7 @@ const actions = {
   },
   async spkrename(el) { const v = $('#spkname').value.trim(); if (v) { S.m.speakers = S.m.speakers || {}; S.m.speakers[el.dataset.spk] = v; await save(); } closeSheet(); render(); },
   async spkremember(el) {
+    if (S.m.textOnly) return toast('The audio of this meeting was removed, so its voices cannot be saved');
     const m = S.m, spk = +el.dataset.spk, me = el.dataset.me === '1';
     let name = $('#spkname').value.trim();
     if (!name || /^Speaker \d+$/.test(name)) { if (me) name = 'Me'; else return toast('Type the person\'s name first'); }
@@ -688,16 +769,27 @@ const actions = {
     const ts = (m.tasks || []).filter((t) => t.slide === n);
     sheet(`<h2>Slide ${n}${s && s.source !== 'photo' ? ': ' + esc(s.title) : ''}</h2>${s ? (s.img ? `<img class="full" data-blob="${s.img}" alt="">` : `<div class="card small" style="white-space:pre-line">${esc(s.text)}</div>`) : '<p class="dim">No image for this slide.</p>'}
       ${first !== undefined ? `<button class="primary wide" data-act="jumpclose" data-t="${first}">▶ Play from ${fmtTime(first)}</button>` : ''}
-      ${ts.map((t) => `<div class="task"><div class="grow">${esc(t.text)}</div>${t.t !== null ? `<button class="jump" data-act="jumpclose" data-t="${Math.max(0, t.t - 3)}">▶ ${fmtTime(t.t)}</button>` : ''}</div>`).join('')}`);
+      ${ts.map((t) => `<div class="task"><div class="grow">${esc(t.text)}</div>${t.t !== null ? `<button class="jump" data-act="jumpclose" data-t="${Math.max(0, t.t - 3)}">▶ ${fmtTime(t.t)}</button>` : ''}</div>`).join('')}
+      ${s && s.source === 'photo' ? `<button class="wide" data-act="viewsnap" data-t="${s.t}">Move or delete this photo</button>` : ''}`);
   },
   jumpclose(el) { closeSheet(); jump(+el.dataset.t); },
   viewsnap(el) {
     const m = S.m, k = m.marks.find((x) => x.img && x.t == el.dataset.t); if (!k) return;
     sheet(`<h2>Photo at ${fmtTime(k.t)}</h2><img class="full" data-blob="${k.img}" alt="">
-      ${S.rec ? '' : `<button class="primary wide" data-act="jumpclose" data-t="${k.t}">▶ Play from here</button>`}
+      ${S.rec || m.textOnly ? '' : `<button class="primary wide" data-act="jumpclose" data-t="${k.t}">▶ Play from here</button>
+        <p class="small dim">Wrong moment? Play the recording to where this slide comes up, pause, then:</p>
+        <button class="wide" data-act="snapmove" data-t="${k.t}">Move this photo to ${fmtTime(audio.currentTime || 0)}</button>
+        ${m.marks.filter((x) => x.img).length > 1 ? `<button class="wide" data-act="snapmove" data-t="${k.t}" data-all="1">Move it there and shift all photos by the same amount</button>` : ''}`}
       ${hasDeck(m) ? `<p class="small dim">Which slide of the deck is this?</p><div class="pick">${m.slides.map((s) => `<button class="${k.slide === s.n ? 'primary' : ''}" data-act="snapslide" data-t="${k.t}" data-n="${s.n}">${s.n}</button>`).join('')}</div>` : ''}
       <button class="wide danger" data-act="snapdel" data-t="${k.t}">Delete photo</button>`);
   },
+  async snapmove(el) {
+    const m = S.m, k = m.marks.find((x) => x.img && x.t == el.dataset.t); if (!k) return;
+    const d = (audio.currentTime || 0) - k.t;
+    for (const x of m.marks) if (x === k || (el.dataset.all && x.img)) x.t = Math.max(0, Math.min(m.duration, x.t + d));
+    m.marks.sort((a, b) => a.t - b.t); linkSlides(m); await save(); closeSheet(); render(); toast('Photo moved');
+  },
+  addphotos() { $('#file-photos').click(); },
   async snapslide(el) { const k = S.m.marks.find((x) => x.img && x.t == el.dataset.t); k.slide = +el.dataset.n; linkSlides(S.m); await save(); closeSheet(); render(); },
   async snapdel(el) { S.m.marks = S.m.marks.filter((x) => !(x.img && x.t == el.dataset.t)); linkSlides(S.m); await save(); closeSheet(); render(); },
 
