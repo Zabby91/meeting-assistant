@@ -49,6 +49,7 @@ export async function identifySpeakers(m, onStatus = () => {}) {
   if (expected.size) voices = voices.filter((v) => v.me || expected.has(v.id));
   const need = (v) => (expected.has(v.id) ? MATCH - 0.05 : MATCH);
   m.speakerVoice = {}; m.voiceScore = {}; delete m.meSpk;
+  m.voiceAll = {}; m.voiceRun = { at: Date.now(), voices: voices.map((v) => v.name), listed: expected.size };
   if (!voices.length || !(m.segments || []).length) return 0;
   const spks = [...new Set(m.segments.map((s) => s.spk))];
   m.spkVecs = {};
@@ -57,7 +58,9 @@ export async function identifySpeakers(m, onStatus = () => {}) {
   for (const k of spks) if (vecs[k]) for (const v of voices) {
     const score = cos(vecs[k], v.vec);
     // clips the user rejected for this person ("No, that's not Marco"): if this speaker sounds more like one of those, it is not them
-    if ((v.neg || []).some((x) => cos(vecs[k], x) > score)) continue;
+    const blocked = (v.neg || []).some((x) => cos(vecs[k], x) > score);
+    (m.voiceAll[k] = m.voiceAll[k] || []).push({ name: v.name, score: +score.toFixed(2), blocked });
+    if (blocked) continue;
     pairs.push({ k, v, score });
   }
   pairs.sort((a, b) => b.score - a.score);

@@ -201,7 +201,7 @@ const ICON = {
 const initials = (n) => { const w = String(n).trim().split(/\s+/); return /^Speaker$/i.test(w[0]) && w[1] ? 'S' + w[1] : (w[0][0] || '?').toUpperCase() + (w[1] ? w[1][0].toUpperCase() : ''); };
 const avatar = (m, i) => `<span class="av c${i % 6}">${esc(initials(spkName(m, i)))}</span>`;
 const spkIds = (m) => { const ids = [...new Set((m.segments || []).map((s) => s.spk))]; return ids.length ? ids.sort((a, b) => a - b) : []; };
-const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
+const greeting = () => ''; // the hourly message is written by fx.js (fx.hello)
 
 function render() {
   $('#playerbar').hidden = !(S.view === 'meeting' && S.m && S.m.samples > 0 && !S.m.textOnly && !S.rec);
@@ -1288,6 +1288,7 @@ const actions = {
       <div class="row"><input type="text" id="spkname" list="attlist" value="${esc(spkName(m, s.spk))}"><datalist id="attlist">${(m.attendees || []).map((a) => `<option value="${esc(a.name)}">`).join('')}</datalist><button class="primary" data-act="spkrename" data-spk="${s.spk}">Save</button></div>
       ${m.voiceScore?.[s.spk] ? `<p class="small dim">Recognised from your saved voices (${Math.round(m.voiceScore[s.spk] * 100)}% match).</p>` : m.voiceNear?.[s.spk] ? `<p class="small dim">Closest saved voice: ${esc(m.voiceNear[s.spk].name)} (${Math.round(m.voiceNear[s.spk].score * 100)}% match, needs ${Math.round(MATCH * 100)}%).</p>` : ''}
       ${m.voiceError ? `<p class="small dim">Voice recognition failed: ${esc(m.voiceError)}</p>` : ''}
+      <p class="small dim" id="voicediag">Voice read-out: ${!settings.voices ? 'recognising saved voices is switched off (four-dot menu, Voices).' : !m.voiceRun ? 'saved voices have not been compared for this meeting since the last update. Choose a speaker count in the ⋯ menu to run it.' : !(m.voiceAll || {})[s.spk] ? `no usable voice sample for this speaker. Compared against: ${esc(m.voiceRun.voices.join(', ') || 'no saved voices')}.` : esc(m.voiceAll[s.spk].sort((x, y) => y.score - x.score).map((x) => `${x.name} ${Math.round(x.score * 100)}%${x.blocked ? ' (ruled out by a "no" in the voice check)' : ''}`).join(', ')) + (m.speakerGuess?.[s.spk] ? '. Named as the only listed person left.' : '.')}</p>
       <button class="wide" data-act="spkremember" data-spk="${s.spk}">Remember this voice for future meetings</button>
       <button class="wide" data-act="spkremember" data-spk="${s.spk}" data-me="1">This is me: remember my voice</button></details>`);
   },
