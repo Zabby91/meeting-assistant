@@ -268,7 +268,7 @@ function syncSheet() {
   const s = syncState();
   if (!s.on || !s.signedInOnce) return sheet(`<h2>Sync with Google Drive</h2>
     <p class="small">Use your meetings on more than one device, like this phone and your Mac. They are kept in a hidden folder in your own Google Drive that only this app can see. It is free and uses your Drive storage.</p>
-    <p class="small dim">Synced: meetings, transcripts, tasks, slides, photos, saved voices and audio. Audio stays in Drive until you delete the meeting. You can switch audio off per device, because it is large.</p>
+    <p class="small dim">Synced: meetings, transcripts, tasks, slides, photos, saved voices and audio. Audio stays in Drive until you delete the meeting. Other devices download a meeting's audio when you tap Download audio.</p>
     ${s.builtInClientId ? '' : `<p class="small dim">Google client ID (from the setup steps)</p><input id="syncid" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="….apps.googleusercontent.com" value="${esc(s.clientId)}">`}
     <button class="primary wide" data-act="syncstart">Sign in with Google and turn on sync</button>
     <p class="small dim">Google may say the app isn't verified, because it is your own private app. Tap Continue.</p>
@@ -277,10 +277,10 @@ function syncSheet() {
   sheet(`<h2>Sync with Google Drive</h2>
     <p class="small" id="syncprog">${s.running ? 'Syncing…' : s.error ? esc(s.error) : s.last ? `Last synced ${ago(s.last)}.` : 'Not synced yet.'}</p>
     <button class="primary wide" data-act="syncnow">${s.signedIn ? 'Sync now' : 'Sign in to Google and sync'}</button>
-    <p class="small dim">Sync audio on this device</p>
-    <select data-syncaudio="1"><option value="0" ${s.audio ? '' : 'selected'}>Audio: off</option><option value="1" ${s.audio ? 'selected' : ''}>Audio: on (uses more space and data)</option></select>
+    <p class="small dim">Audio from your other devices</p>
+    <select data-syncaudio="1"><option value="0" ${s.audio ? '' : 'selected'}>Download when I tap it (saves space)</option><option value="1" ${s.audio ? 'selected' : ''}>Download all audio automatically</option></select>
     <p class="small dim" style="font-weight:400">The app syncs when it opens, shortly after every change, and when you tap Sync now. Never while recording. If the same meeting was changed on two devices, the most recent change wins. Deleting a meeting deletes it on every device.</p>
-    <p class="small dim" style="font-weight:400">Audio stays in Google Drive until you delete the meeting or use Remove audio, keep text. With audio off on a device, meetings arrive there without audio, and you can still download one meeting's audio from its page.</p>
+    <p class="small dim" style="font-weight:400">Recordings always go up to Google Drive and stay there until you delete the meeting or use Remove audio, keep text. On your other devices a meeting arrives with its text, and a Download audio button on its page fetches the recording.</p>
     <button class="wide" data-act="syncoff">Turn off sync on this device</button>
     <button class="wide" data-act="closesheet">Done</button>`);
 }

@@ -18,10 +18,11 @@ const UP = 'https://www.googleapis.com/upload/drive/v3/files';
 const DB_NAME = 'meeting-assistant';
 const enc = new TextEncoder();
 
-const cfg = Object.assign({ on: false, audio: true, clientId: '', token: '', exp: 0, last: 0, signedInOnce: false }, JSON.parse(localStorage.getItem('sync') || '{}'));
+const cfg = Object.assign({ on: false, audio: false, clientId: '', token: '', exp: 0, last: 0, signedInOnce: false }, JSON.parse(localStorage.getItem('sync') || '{}'));
 const saveCfg = () => localStorage.setItem('sync', JSON.stringify(cfg));
-// 2026-12-10: audio now syncs by default (Francesco's choice). Switch it on once for devices set up before that.
-if (!cfg.audioDefault2) { cfg.audio = true; cfg.audioDefault2 = true; saveCfg(); }
+// Audio always goes up to Drive; cfg.audio only says whether this device also downloads every meeting's audio.
+// 2026-12-10 (Francesco): download on request by default, so switch it off once for devices set up earlier.
+if (!cfg.audioDefault3) { cfg.audio = false; cfg.audioDefault3 = true; saveCfg(); }
 const getDeleted = () => { try { return JSON.parse(localStorage.getItem('syncDeleted') || '{"m":{},"v":{}}'); } catch { return { m: {}, v: {} }; } };
 const setDeleted = (d) => localStorage.setItem('syncDeleted', JSON.stringify(d));
 
@@ -197,7 +198,7 @@ async function run(progress) {
       else if (ru > lu) { cur = await unpackMeeting(d, await download(f), m); changedIds.add(m.id); out.down++; }
       // audio
       const a = find(`a-${m.id}.zip`);
-      if (cfg.audio && hasAudio(cur) && (!a || +a.appProperties?.s !== cur.samples)) { await upload(a, `a-${m.id}.zip`, { k: 'a', id: m.id, s: String(cur.samples) }, await packAudio(d, cur)); out.up++; }
+      if (hasAudio(cur) && (!a || +a.appProperties?.s !== cur.samples)) { await upload(a, `a-${m.id}.zip`, { k: 'a', id: m.id, s: String(cur.samples) }, await packAudio(d, cur)); out.up++; }
       else if (a && cur.textOnly && !cur._audioMissing) { await remove(a); } // audio was removed on purpose: free the space in Drive too
       else if (a && cfg.audio && cur._audioMissing && +a.appProperties?.s === cur.samples) { if (await unpackAudio(d, await download(a), m.id)) { changedIds.add(m.id); out.down++; } }
     }
