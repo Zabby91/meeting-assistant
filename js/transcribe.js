@@ -63,6 +63,7 @@ export async function transcribeMeeting(m, settings, onStatus, shouldStop = () =
       (ev) => {
         if (ev.type === 'download') onStatus({ phase: 'download', pct: ev.loaded / ev.total });
         if (ev.type === 'device') m.asrDevice = ev.device;
+        if (ev.type === 'stage') { try { ev.stage ? localStorage.setItem('crumb', JSON.stringify({ stage: ev.stage, model: settings.model, gpu: settings.gpu !== false && ev.stage.includes('graphics') || m.asrDevice === 'webgpu' })) : localStorage.removeItem('crumb'); } catch {} }
       },
       [send.buffer],
     );

@@ -15,8 +15,24 @@ const MODELS = [
   ['onnx-community/whisper-small', 'Accurate (small, ~250 MB, slow)'],
 ];
 const LANGS = [['auto', 'Auto-detect'], ['english', 'English'], ['italian', 'Italiano'], ['french', 'Français'], ['german', 'Deutsch'], ['spanish', 'Español']];
-const settings = Object.assign({ model: MODELS[1][0], language: 'auto', neural: false, gpu: true }, JSON.parse(localStorage.getItem('settings') || '{}'));
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+// iPhones start on the lightest, safest setup; it can be raised in Settings once it works.
+const settings = Object.assign(IOS ? { model: MODELS[0][0], language: 'auto', neural: false, gpu: false } : { model: MODELS[1][0], language: 'auto', neural: false, gpu: true }, JSON.parse(localStorage.getItem('settings') || '{}'));
 const saveSettings = () => localStorage.setItem('settings', JSON.stringify(settings));
+// If the browser killed the page during transcription last time, step down to a safer setup and say so.
+let crashNote = '';
+try {
+  const c = JSON.parse(localStorage.getItem('crumb') || 'null');
+  if (c) {
+    localStorage.removeItem('crumb');
+    let fix = '';
+    if (c.gpu) { settings.gpu = false; fix = 'I switched Processor to Compatibility.'; }
+    else if (settings.model !== MODELS[0][0]) { settings.model = MODELS[0][0]; fix = 'I switched to the Fast model, which needs less memory.'; }
+    else fix = 'It is already on the lightest setup, so please report this.';
+    saveSettings();
+    crashNote = `Last time the app was stopped by the phone while ${c.stage} (${c.model.split('/')[1]}). ${fix} Open the meeting and tap Transcribe to continue.`;
+  }
+} catch {}
 
 const S = { view: 'home', m: null, tab: 'record', rec: null, job: null, curSlide: 0, list: [] };
 
@@ -99,6 +115,7 @@ async function renderHome() {
   try { const e = await navigator.storage.estimate(); usage = `${(e.usage / 1e6).toFixed(0)} MB used on this phone`; } catch {}
   app.innerHTML = `<div class="page">
     <h1>Meetings</h1>
+    ${crashNote ? `<div class="warn">${esc(crashNote)}</div>` : ''}
     ${standalone ? '' : `<div class="warn">Install for best results: tap <b>Share</b> then <b>Add to Home Screen</b>, and open the app from its icon.</div>`}
     <button class="primary wide" data-act="new">＋ New meeting</button>
     ${S.list.map((m) => `<button class="meeting" data-act="open" data-id="${m.id}"><b>${esc(m.title)}</b>
@@ -341,6 +358,7 @@ async function processMeeting() {
     console.error(e); m.lastError = e.message; await db.putMeeting(m); resetWorker();
   }
   document.removeEventListener('visibilitychange', vis);
+  try { localStorage.removeItem('crumb'); } catch {}
   S.job = null; await wake.off();
   if (S.m === m) render();
 }

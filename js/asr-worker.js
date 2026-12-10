@@ -2,6 +2,7 @@
 import { pipeline, env, AutoProcessor, AutoModel } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@4.3.2/dist/transformers.min.js';
 
 env.allowLocalModels = false;
+try { env.backends.onnx.wasm.numThreads = 1; } catch {}
 
 let asr = null, asrKey = '';
 let sv = null;
@@ -27,11 +28,13 @@ async function loadAsr(id, model, preferGpu) {
   const tryLoad = (device, dtype) => pipeline('automatic-speech-recognition', model, { device, dtype, progress_callback: progressCb(id) });
   if (preferGpu && self.navigator?.gpu) {
     try {
+      post({ id, type: 'stage', stage: 'loading the speech model on the graphics chip' });
       asr = await tryLoad('webgpu', { encoder_model: 'fp32', decoder_model_merged: 'q4' });
       asrKey = key; post({ id, type: 'device', device: 'webgpu' });
       return asr;
     } catch (e) { post({ id, type: 'note', text: 'WebGPU not usable, falling back to CPU: ' + e.message }); }
   }
+  post({ id, type: 'stage', stage: 'loading the speech model (compatibility mode)' });
   asr = await tryLoad('wasm', 'q8');
   asrKey = key; post({ id, type: 'device', device: 'wasm' });
   return asr;
@@ -45,7 +48,9 @@ self.onmessage = async (e) => {
       const p = await loadAsr(id, model, preferGpu);
       const opts = { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 };
       if (!model.endsWith('.en')) { opts.task = 'transcribe'; if (language && language !== 'auto') opts.language = language; }
+      post({ id, type: 'stage', stage: 'transcribing' });
       const out = await p(audio, opts);
+      post({ id, type: 'stage', stage: '' });
       const dur = audio.length / 16000;
       const segs = (out.chunks || []).map((c) => ({
         start: c.timestamp[0] ?? 0,
