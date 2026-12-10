@@ -366,8 +366,14 @@ function tabRecord() {
     return `<div class="stage"><span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
         <button class="recbtn" data-act="rec">${ICON.mic}Record</button></div>
       <p class="center dim" style="margin-top:-6px">Tap to start recording.</p>
-      <div class="card"><b>Slides</b><p class="small dim">${deck ? `${esc(m.deckName)} · ${m.slides.length} slides loaded.` : 'Optional: load the deck now (PDF works best, PPTX is text only). You can also just snap photos of the screen during the meeting, or add the deck later.'}</p>
-        <button class="wide" data-act="deck">${deck ? 'Replace deck' : 'Import deck (PDF / PPTX)'}</button></div>
+      <div class="card" id="prep-people"><b>Who will be there?</b><p class="small dim">Optional. The app then looks for these people's voices, and uses their names in the to-do list.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">${(S.voices || []).filter((v) => !v.me).map((v) => `<button class="${(m.attendees || []).some((a) => a.voiceId === v.id) ? 'primary' : ''}" data-act="attvoice" data-id="${v.id}">${esc(v.name)}</button>`).join('')}
+          ${(m.attendees || []).filter((a) => !a.voiceId).map((a) => `<button class="primary" data-act="attdel" data-name="${esc(a.name)}">${esc(a.name)} ✕</button>`).join('')}</div>
+        <div class="row"><input type="text" id="attname" placeholder="Add a name" autocomplete="off"><button data-act="attadd">Add</button></div>
+        ${(S.voices || []).some((v) => !v.me) ? '' : '<p class="small dim">People whose voice you save later will show up here as buttons.</p>'}</div>
+      <div class="card" id="prep-slides"><b>Slides</b><p class="small dim">${deck ? `${esc(m.deckName)} · ${m.slides.length} slides loaded.` : 'Optional: load the deck now (PDF works best, PPTX is text only), or take photos of the slides beforehand. You can also just snap photos of the screen during the meeting, or add the deck later.'}</p>
+        <button class="wide" data-act="deck">${deck ? 'Replace deck' : 'Import deck (PDF / PPTX)'}</button>
+        <button class="wide" data-act="prephotos">${deck && m.slides[0]?.source === 'prephoto' ? 'Add more slide photos' : 'Take or choose photos of the slides'}</button></div>
       <button class="ghost wide" data-act="audiofile">Use an existing audio file instead</button>
       <button class="ghost wide" data-act="sample">Try it with an 11-second sample</button>`;
   }
@@ -550,10 +556,34 @@ $('#camshot').onclick = async () => {
   if (navigator.vibrate) navigator.vibrate(20);
 };
 $('#camclose').onclick = closeCamera;
+async function shrink(file) {
+  const bmp = await createImageBitmap(file).catch(() => null); if (!bmp) return null;
+  const sc = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * sc); c.height = Math.round(bmp.height * sc);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height); bmp.close?.();
+  return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82));
+}
+// Photos of the slides taken before the meeting: they become the deck (slide 1, 2, 3… in the order taken).
+async function prePhotos(m, files) {
+  toast(`Adding ${files.length} slide${files.length > 1 ? 's' : ''}…`, 60000);
+  const timed = []; for (const f of files) timed.push({ f, t: (await photoTime(f)).t });
+  timed.sort((a, b) => a.t - b.t);
+  if (!(hasDeck(m) && m.slides[0]?.source === 'prephoto')) { m.slides = []; m.deckName = 'Photos taken before the meeting'; }
+  let n = 0;
+  for (const x of timed) {
+    const blob = await shrink(x.f); if (!blob) continue;
+    const num = m.slides.length + 1, key = `${m.id}/pre/${Date.now()}-${num}`;
+    await db.putBlob(key, blob);
+    m.slides.push({ n: num, title: 'Slide ' + num, text: '', img: key, source: 'prephoto' }); n++;
+  }
+  await save(); render();
+  toast(n ? `${m.slides.length} slide photo${m.slides.length > 1 ? 's' : ''} ready` : 'Could not read those images', 3000);
+}
 // Photos or screenshots taken outside the app: placed on the recording by the time they were taken.
 $('#file-photos').onchange = async (e) => {
   const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
-  const m = S.m; if (!m || !m.samples) return toast('Record or import the audio first');
+  const m = S.m; if (!m) return;
+  if (!m.samples) return prePhotos(m, files);
   toast(`Adding ${files.length} photo${files.length > 1 ? 's' : ''}…`, 60000);
   const info = []; for (const f of files) info.push(await photoTime(f));
   const place = placePhotos(m, info.map((x) => x.t));
@@ -672,10 +702,12 @@ async function redoSpeakers(count) {
 const actions = {
   async new() {
     const m = { id: 'm' + Date.now().toString(36), title: 'Meeting ' + new Date().toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ' + new Date().toLocaleTimeString([], { timeStyle: 'short' }), createdAt: Date.now(), samples: 0, chunkOffsets: [], duration: 0, segments: [], speakers: {}, slides: [], marks: [], tasks: [], status: 'new' };
+    S.voices = await db.listVoices().catch(() => []);
     await db.putMeeting(m); S.m = m; S.view = 'meeting'; S.tab = 'record'; render();
   },
   async open(el, id) {
     const m = await db.getMeeting(id || el.dataset.id); if (!m) return;
+    S.voices = await db.listVoices().catch(() => []);
     S.from = S.view === 'alltasks' || S.view === 'allmeetings' ? S.view : null; // Back returns to the list we came from
     S.m = m; S.view = 'meeting';
     S.tab = S.m.tasks?.length ? 'tasks' : S.m.segments?.length ? 'transcript' : 'record';
@@ -839,7 +871,7 @@ const actions = {
       <div class="pick" style="grid-template-columns:1fr 1fr">${ids.map((i) => `<button class="${i === s.spk ? 'primary' : ''}" data-act="spkset" data-id="${s.id}" data-spk="${i}" ${pick === null ? '' : `data-sent="${pick}"`}>${esc(spkName(m, i))}</button>`).join('')}
         <button data-act="spkset" data-id="${s.id}" data-spk="new" ${pick === null ? '' : `data-sent="${pick}"`}>＋ New speaker</button></div>
       <details style="margin-top:14px"><summary class="small dim" style="padding:8px 0">Rename ${esc(spkName(m, s.spk))} or remember this voice</summary>
-      <div class="row"><input type="text" id="spkname" value="${esc(spkName(m, s.spk))}"><button class="primary" data-act="spkrename" data-spk="${s.spk}">Save</button></div>
+      <div class="row"><input type="text" id="spkname" list="attlist" value="${esc(spkName(m, s.spk))}"><datalist id="attlist">${(m.attendees || []).map((a) => `<option value="${esc(a.name)}">`).join('')}</datalist><button class="primary" data-act="spkrename" data-spk="${s.spk}">Save</button></div>
       ${m.voiceScore?.[s.spk] ? `<p class="small dim">Recognised from your saved voices (${Math.round(m.voiceScore[s.spk] * 100)}% match).</p>` : m.voiceNear?.[s.spk] ? `<p class="small dim">Closest saved voice: ${esc(m.voiceNear[s.spk].name)} (${Math.round(m.voiceNear[s.spk].score * 100)}% match, needs ${Math.round(MATCH * 100)}%).</p>` : ''}
       ${m.voiceError ? `<p class="small dim">Voice recognition failed: ${esc(m.voiceError)}</p>` : ''}
       <button class="wide" data-act="spkremember" data-spk="${s.spk}">Remember this voice for future meetings</button>
@@ -926,6 +958,22 @@ const actions = {
     m.marks.sort((a, b) => a.t - b.t); linkSlides(m); await save(); closeSheet(); render(); toast('Photo moved');
   },
   addphotos() { $('#file-photos').click(); },
+  prephotos() { $('#file-photos').click(); },
+  async attvoice(el) {
+    const m = S.m, v = (S.voices || []).find((x) => x.id === el.dataset.id); if (!v) return;
+    m.attendees = m.attendees || [];
+    const i = m.attendees.findIndex((a) => a.voiceId === v.id);
+    if (i >= 0) m.attendees.splice(i, 1); else m.attendees.push({ name: v.name, voiceId: v.id });
+    await save(); render();
+  },
+  async attadd() {
+    const m = S.m, name = $('#attname').value.trim(); if (!name) return;
+    m.attendees = m.attendees || [];
+    const v = (S.voices || []).find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (!m.attendees.some((a) => a.name.toLowerCase() === name.toLowerCase())) m.attendees.push(v ? { name: v.name, voiceId: v.id } : { name });
+    await save(); render();
+  },
+  async attdel(el) { S.m.attendees = (S.m.attendees || []).filter((a) => a.name !== el.dataset.name); await save(); render(); },
   async snapslide(el) { const k = S.m.marks.find((x) => x.img && x.t == el.dataset.t); k.slide = +el.dataset.n; linkSlides(S.m); await save(); closeSheet(); render(); },
   async snapdel(el) { S.m.marks = S.m.marks.filter((x) => !(x.img && x.t == el.dataset.t)); linkSlides(S.m); await save(); closeSheet(); render(); },
 

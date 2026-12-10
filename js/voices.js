@@ -42,7 +42,11 @@ export async function speakerVectors(m, spks, onStatus) {
 
 // Name the meeting's speakers from the saved voices. Returns how many were recognised.
 export async function identifySpeakers(m, onStatus = () => {}) {
-  const voices = (await db.listVoices()).filter((v) => v.vec);
+  let voices = (await db.listVoices()).filter((v) => v.vec);
+  // If the user said who is in the meeting, only look for those people (and the user), and be a little more willing to match them.
+  const expected = new Set((m.attendees || []).map((a) => a.voiceId).filter((id) => voices.some((v) => v.id === id)));
+  if (expected.size) voices = voices.filter((v) => v.me || expected.has(v.id));
+  const need = (v) => (expected.has(v.id) ? MATCH - 0.05 : MATCH);
   m.speakerVoice = {}; m.voiceScore = {}; delete m.meSpk;
   if (!voices.length || !(m.segments || []).length) return 0;
   const spks = [...new Set(m.segments.map((s) => s.spk))];
@@ -59,7 +63,7 @@ export async function identifySpeakers(m, onStatus = () => {}) {
   const usedK = new Set(), usedV = new Set(); let n = 0;
   m.speakers = m.speakers || {};
   for (const p of pairs) {
-    if (p.score < MATCH) break;
+    if (p.score < need(p.v)) continue;
     if (usedK.has(p.k) || usedV.has(p.v.id)) continue;
     usedK.add(p.k); usedV.add(p.v.id); n++;
     m.speakers[p.k] = p.v.name; m.speakerVoice[p.k] = p.v.id; m.voiceScore[p.k] = +p.score.toFixed(2);

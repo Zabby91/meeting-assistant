@@ -39,6 +39,8 @@ export function buildPrompt(m) {
   L.push('- Write the tasks and the title in the language of the meeting.');
   L.push('- The title must come before the tasks in the JSON, and must not be a date or the word "meeting" alone.');
   L.push('');
+  const people = [...new Set([...(m.attendees || []).map((a) => a.name), ...Object.values(m.speakers || {}).filter((n) => !/^speaker \d+$/i.test(n))])];
+  if (people.length) { L.push('People in the meeting: ' + people.join(', ') + '. Use these spellings for names.'); L.push(''); }
   if (slides.length) {
     L.push('=== SLIDES ===');
     for (const s of slides) {
