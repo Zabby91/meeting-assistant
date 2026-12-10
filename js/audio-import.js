@@ -76,7 +76,13 @@ async function parseMp4(file) {
     const stco = child(dv, stbl, 'stco'), co64 = child(dv, stbl, 'co64');
     if (!stsd || !stsz || !stsc || !(stco || co64)) continue;
     const fmt = fourcc(dv, stsd.start + 12);
-    if (fmt !== 'mp4a') throw new Error(`this file's audio format (${fmt}) is not supported yet`);
+    // Voice Memos keeps its own transcript, with a time for every word, in moov/trak/udta/tsrp
+    let tsrp = null;
+    try {
+      const udta = child(dv, trak, 'udta'), tb = udta && child(dv, udta, 'tsrp');
+      if (tb) { const txt = new TextDecoder().decode(new Uint8Array(dv.buffer, dv.byteOffset + tb.start, tb.end - tb.start)); const at = txt.indexOf('{'); if (at >= 0) tsrp = JSON.parse(txt.slice(at, txt.lastIndexOf('}') + 1)); }
+    } catch (e) { console.warn('embedded transcript unreadable', e); }
+    if (fmt !== 'mp4a') return { n: 0, tsrp, fmt }; // e.g. lossless: let the browser decode the file as a whole
     // AudioSpecificConfig lives in esds: ES_Descriptor(03) > DecoderConfigDescriptor(04) > DecoderSpecificInfo(05)
     let aot = 2, freqIdx = 4, chan = 1, rate = 44100, asc = null;
     for (let p = stsd.start + 16; p + 4 < stsd.end && !asc; p++) {
@@ -118,7 +124,7 @@ async function parseMp4(file) {
       for (let c = first; c < next && s < n; c++) { let o = chOff(c); for (let k = 0; k < per && s < n; k++) { offs[s] = o; o += sizes[s]; s++; } }
     }
     if (freqIdx === 15) { const i = FREQS.indexOf(rate); freqIdx = i >= 0 ? i : 4; }
-    return { sizes, offs, n: s, aot: aot >= 1 && aot <= 4 ? aot : 2, aotRaw, freqIdx, chan, rate, asc };
+    return { sizes, offs, n: s, aot: aot >= 1 && aot <= 4 ? aot : 2, aotRaw, freqIdx, chan, rate, asc, tsrp };
   }
   throw new Error('no audio track found in this file');
 }
@@ -221,12 +227,16 @@ async function importWhole(m, file, onProgress) {
   await w.done();
 }
 
+// Returns the transcript embedded in the file (Voice Memos), or null.
 export async function importAudioFile(m, file, onProgress = () => {}) {
   let info = null;
   try { info = await parseMp4(file); } catch (e) { if (/not supported|no audio/.test(e.message)) throw e; }
+  const tsrp = (info && info.tsrp) || null;
   if (info && info.n > 0) {
-    try { if (await importMp4WebCodecs(m, file, info, onProgress)) return; } catch (e) { console.warn('WebCodecs import failed, using fallback', e); }
-    return importMp4(m, file, info, onProgress);
+    try { if (await importMp4WebCodecs(m, file, info, onProgress)) return tsrp; } catch (e) { console.warn('WebCodecs import failed, using fallback', e); }
+    await importMp4(m, file, info, onProgress);
+    return tsrp;
   }
-  return importWhole(m, file, onProgress);
+  await importWhole(m, file, onProgress);
+  return tsrp;
 }

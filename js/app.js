@@ -1,6 +1,7 @@
 import { db, buildWav, readPcm, SR } from './db.js';
 import { Recorder, wake, captureSnippet } from './recorder.js';
 import { importAudioFile } from './audio-import.js';
+import { wordsFromTsrp, segmentsFromWords, alignPastedText } from './transcript-import.js';
 import { transcribeMeeting, resetWorker } from './transcribe.js';
 import { detectSpeakers } from './speakers.js';
 import { identifySpeakers, rememberSpeaker, enrollSample, MATCH } from './voices.js';
@@ -259,10 +260,11 @@ function tabRecord() {
   const started = (m.transcribedSamples || 0) > 0;
   return `<div class="card"><b>Recording saved</b><p class="dim small">${fmtTime(m.duration)} of audio · ${(m.marks || []).filter((k) => k.img).length} slide photos${deck ? ` · deck with ${m.slides.length} slides` : ''}</p>${snapsHtml(m)}</div>
     ${S.job ? jobHtml() : done
-      ? `<div class="card"><b>Transcript ready</b><p class="dim small">${m.segments.length} lines · ${Object.keys(m.speakers || {}).length || 1} speakers detected${m.asrDevice ? ` · ran on ${m.asrDevice === 'webgpu' ? 'GPU' : (m.asrThreads || 1) + ' core' + ((m.asrThreads || 1) > 1 ? 's' : '')}` : ''}</p>
+      ? `<div class="card"><b>Transcript ready${m.transcriptSource === 'voicememos' ? ' (from Voice Memos)' : m.transcriptSource === 'pasted' ? (m.approxTimes ? ' (pasted, times are approximate)' : ' (pasted)') : ''}</b><p class="dim small">${m.segments.length} lines · ${Object.keys(m.speakers || {}).length || 1} speakers detected${m.asrDevice ? ` · ran on ${m.asrDevice === 'webgpu' ? 'GPU' : (m.asrThreads || 1) + ' core' + ((m.asrThreads || 1) > 1 ? 's' : '')}` : ''}</p>
           <button class="primary wide" data-act="tab" data-tab="tasks">Get the to-do list</button></div>`
       : `<button class="primary wide" data-act="process">${started ? `Resume transcription (${Math.round((m.transcribedSamples / m.samples) * 100)}% done)` : 'Transcribe now'}</button>
-         <p class="small dim center">Runs on the phone, no internet needed after the first model download. Plug in for long meetings.</p>`}
+         <p class="small dim center">Runs on the phone, no internet needed after the first model download. Plug in for long meetings.</p>
+         <button class="wide" data-act="pastetranscript">Paste a transcript I already have</button>`}
     ${m.lastError ? `<div class="warn">Last attempt failed: ${esc(m.lastError)}</div>` : ''}
     ${!deck ? `<button class="wide" data-act="deck">Import deck (PDF / PPTX)</button>` : ''}`;
 }
@@ -520,7 +522,7 @@ const actions = {
     await a.play();
   },
   spkcount(el) { redoSpeakers(+el.dataset.n); },
-  async retranscribe() { if (!confirm('Discard the current transcript and transcribe again?')) return; closeSheet(); const m = S.m; m.segments = []; m.transcribedSamples = 0; m.speakers = {}; await save(); S.tab = 'record'; processMeeting(); },
+  async retranscribe() { if (!confirm('Discard the current transcript and transcribe again?')) return; closeSheet(); const m = S.m; m.segments = []; m.transcribedSamples = 0; m.speakers = {}; delete m.transcriptSource; delete m.approxTimes; await save(); S.tab = 'record'; processMeeting(); },
   async copytranscript() { await copy((S.m.segments || []).map((s) => `[${fmtTime(s.start)}] ${spkName(S.m, s.spk)}: ${s.text}`).join('\n')); closeSheet(); },
   async delete() { if (!confirm('Delete this meeting, its recording and its tasks?')) return; if (S.job && S.job.id === S.m.id) S.job.stop = true; closeSheet(); unloadAudio(); await db.deleteMeeting(S.m.id); S.m = null; S.view = 'home'; render(); },
 
@@ -536,7 +538,24 @@ const actions = {
     await importAudioFile(S.m, new File([await r.blob()], 'sample.wav'), (t) => toast(t, 60000));
     render(); processMeeting();
   },
-  process: processMeeting,
+  process() { closeSheet(); return processMeeting(); },
+  pastetranscript() {
+    sheet(`<h2>Paste the transcript</h2><p class="small dim">For example from Voice Memos: open the recording, tap •••, View Transcript, then Copy Transcript. Without times in the text, each line gets an approximate time.</p>
+      <textarea id="pasted" placeholder="Paste the transcript text"></textarea>
+      <div class="row"><button data-act="pastetranscript1">Paste</button><button class="primary grow" data-act="pastetranscript2">Use this transcript</button></div>`);
+  },
+  async pastetranscript1() { try { $('#pasted').value = await navigator.clipboard.readText(); } catch { toast('Long-press in the box and choose Paste'); } },
+  async pastetranscript2() {
+    const txt = $('#pasted').value.trim(); if (txt.length < 20) return toast('Paste the transcript first');
+    const m = S.m; closeSheet(); toast('Placing the text on the recording…', 60000);
+    const r = await alignPastedText(m, txt);
+    if (!r.segments.length) return toast('Could not read that text', 4000);
+    if (S.job && S.job.id === m.id) { S.job.stop = true; resetWorker('stopped'); }
+    m.segments = r.segments; m.transcribedSamples = m.samples; m.transcriptSource = 'pasted'; m.approxTimes = r.approx; m.speakers = {}; m.lastError = null;
+    await db.putMeeting(m);
+    toast(`${r.segments.length} lines added. Detecting speakers…`, 4000);
+    setTimeout(() => processMeeting(), S.job ? 600 : 0);
+  },
   stopjob() { wake.off(); if (S.job) { S.job.stop = true; resetWorker('stopped'); toast('Paused. Tap Transcribe to continue from here.'); } },
 
   jump(el) { jump(+el.dataset.t); },
@@ -692,9 +711,22 @@ $('#file-audio').onchange = async (e) => {
   const m = S.m;
   try {
     await wake.on();
-    await importAudioFile(m, f, (s) => toast(s, 120000));
+    const tsrp = await importAudioFile(m, f, (s) => toast(s, 120000));
     if (f.size < 400e6) { try { await db.putBlob(`${m.id}/orig`, f); m.origAudio = `${m.id}/orig`; await db.putMeeting(m); } catch (e) { console.warn('could not keep original file', e); } }
-    toast('Audio imported'); render(); ensureAudio(true); processMeeting();
+    render(); ensureAudio(true);
+    // A Voice Memos recording carries its own transcript with word timings: use it and skip Whisper.
+    const segs = tsrp ? segmentsFromWords(wordsFromTsrp(tsrp)).filter((x) => x.start < m.duration + 1) : [];
+    if (segs.length >= 1 && segs.reduce((n, x) => n + x.text.length, 0) > 20) {
+      m.segments = segs; m.transcribedSamples = m.samples; m.transcriptSource = 'voicememos'; await db.putMeeting(m);
+      toast(`Found the Voice Memos transcript (${segs.length} lines). Detecting speakers…`, 5000);
+      processMeeting();
+    } else {
+      wake.off(); toast('Audio imported', 1500);
+      sheet(`<h2>Audio imported</h2><p class="small dim">How do you want the transcript?</p>
+        <button class="primary wide" data-act="process">Transcribe on this phone</button>
+        <button class="wide" data-act="pastetranscript">Paste a transcript I already have</button>
+        <p class="small dim">Tip: recordings made in Voice Memos with a transcript are picked up automatically when the transcript is saved in the file.</p>`);
+    }
   }
   catch (err) { console.error(err); toast('Could not read that audio file: ' + (err?.message || err), 5000); }
 };
