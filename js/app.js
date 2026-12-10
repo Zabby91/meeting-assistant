@@ -1307,8 +1307,6 @@ const actions = {
       ${sents.length > 1 ? `<p class="small dim">Tap one sentence to change only that sentence, or keep the whole bubble selected.</p>
         <div class="sentpick"><button class="${pick === null ? 'on' : ''}" data-act="segspk" data-id="${s.id}">Whole bubble</button>
         ${sents.map((t, i) => `<button class="${pick === i ? 'on' : ''} sent" data-act="segspk" data-id="${s.id}" data-sent="${i}">${esc(t)}</button>`).join('')}</div>` : `<div class="wsquote">“${esc(s.text)}”<small>${fmtTime(s.start)} · now: ${esc(spkName(m, s.spk))}</small></div>`}
-      <div class="mgtitle">${Object.keys(sc).length ? 'HOW CLOSE EACH SAVED VOICE IS' : 'PEOPLE IN THIS MEETING'}</div>
-      ${ids.map((i) => `<button class="wsp c${i % 6} ${i === s.spk ? 'on' : ''}" data-act="spkset" data-id="${s.id}" data-spk="${i}" ${sdata}><span class="vav">${esc(initials(spkName(m, i)))}</span><span class="mtx"><b>${esc(spkName(m, i))}</b>${pbar(spkName(m, i))}</span></button>`).join('')}
       ${(() => {
         const mine = spkName(m, s.spk).toLowerCase();
         const cand = new Map();
@@ -1316,8 +1314,10 @@ const actions = {
         for (const a of m.attendees || []) if (!cand.has(a.name.toLowerCase())) cand.set(a.name.toLowerCase(), a.name);
         const list = [...cand].filter(([k]) => k !== mine).sort((x, y) => (sc[y[0]] ?? -1) - (sc[x[0]] ?? -1));
         return list.length ? `<div class="mgtitle" id="spkpickt">WHO IS ${esc(spkName(m, s.spk)).toUpperCase()}? TAP TO NAME ALL THEIR LINES</div>
-          <div id="spkpicks" style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px">${list.map(([k, n]) => `<button data-act="spkpick" data-spk="${s.spk}" data-name="${esc(n)}">${esc(n)}${sc[k] !== undefined ? ` <span class="small dim">${Math.round(sc[k] * 100)}%</span>` : ''}</button>`).join('')}</div>` : '';
+          <div id="spkpicks">${list.map(([k, n], j) => `<button class="spkchip ${j === 0 && sc[k] !== undefined ? 'best' : ''}" data-act="spkpick" data-spk="${s.spk}" data-name="${esc(n)}"><span class="vav c${[...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) % 6}">${esc(initials(n))}</span><span class="spkn">${esc(n)}</span>${sc[k] !== undefined ? `<span class="spkpc">${Math.round(sc[k] * 100)}%</span>` : ''}</button>`).join('')}</div>` : '';
       })()}
+      <div class="mgtitle">${(S.voices || []).length ? 'OR MOVE THIS LINE TO ANOTHER SPEAKER' : 'PEOPLE IN THIS MEETING'}</div>
+      ${ids.map((i) => `<button class="wsp c${i % 6} ${i === s.spk ? 'on' : ''}" data-act="spkset" data-id="${s.id}" data-spk="${i}" ${sdata}><span class="vav">${esc(initials(spkName(m, i)))}</span><span class="mtx"><b>${esc(spkName(m, i))}</b>${pbar(spkName(m, i))}</span></button>`).join('')}
       <div class="wsacts"><button data-act="spkset" data-id="${s.id}" data-spk="new" ${sdata}>${MI.plus}New person</button><button data-act="wsmore">${MI.pen}Rename</button><button data-act="wsmore">${MI.wave}Remember</button></div>
       <details id="wsdet" style="margin-top:12px"><summary class="small dim" style="padding:8px 0">Rename ${esc(spkName(m, s.spk))} or remember this voice</summary>
       <div class="row"><input type="text" id="spkname" list="attlist" value="${esc(spkName(m, s.spk))}"><datalist id="attlist">${(m.attendees || []).map((a) => `<option value="${esc(a.name)}">`).join('')}</datalist><button class="primary" data-act="spkrename" data-spk="${s.spk}">Save</button></div>
