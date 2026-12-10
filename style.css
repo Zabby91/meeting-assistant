@@ -178,6 +178,9 @@ progress { width: 100%; height: 8px; accent-color: var(--acc); }
 /* ---- sheet, camera, toast ---- */
 #sheet { position: fixed; inset: 0; z-index: 20; } #sheet[hidden] { display: none; }
 #sheet-bg { position: absolute; inset: 0; background: rgba(29,31,36,.45); }
+html.sheet-open, html.sheet-open body { overflow: hidden; overscroll-behavior: none; }
+#sheet-bg { touch-action: none; }
+#sheet-body { overscroll-behavior: contain; }
 #sheet-body { position: absolute; left: 0; right: 0; bottom: 0; max-height: 86vh; overflow: auto; background: #fff; border-radius: 28px 28px 0 0; padding: 10px 20px calc(18px + var(--sab)); }
 #sheet-body::before { content: ''; display: block; width: 40px; height: 5px; border-radius: 3px; background: #D3D7DF; margin: 0 auto 6px; }
 #sheet-body h2 { margin-top: 10px; font-size: 18px; }

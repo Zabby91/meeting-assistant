@@ -50,9 +50,29 @@ const S = { view: 'home', m: null, tab: 'record', rec: null, job: null, curSlide
 // ---- small UI helpers -------------------------------------------------------
 let toastT;
 function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), ms); }
-function sheet(html) { $('#sheet-body').innerHTML = html; $('#sheet').hidden = false; hydrate($('#sheet-body')); }
-function closeSheet() { $('#sheet').hidden = true; $('#sheet-body').innerHTML = ''; }
-$('#sheet-bg').onclick = () => (S.vc ? vcFinish() : closeSheet());
+function sheet(html) { $('#sheet-body').innerHTML = html; $('#sheet-body').style.transform = ''; $('#sheet').hidden = false; document.documentElement.classList.add('sheet-open'); hydrate($('#sheet-body')); }
+function closeSheet() { $('#sheet').hidden = true; $('#sheet-body').innerHTML = ''; $('#sheet-body').style.transform = ''; document.documentElement.classList.remove('sheet-open'); }
+const dismissSheet = () => (S.vc ? vcFinish() : closeSheet());
+$('#sheet-bg').onclick = dismissSheet;
+// Pull the sheet down to close it (from its top, or anywhere once its content is scrolled to the top). The page behind never moves.
+{
+  const body = $('#sheet-body'); let y0 = null, dy = 0;
+  body.addEventListener('touchstart', (e) => { if (e.touches.length !== 1 || e.target.closest('input, textarea, select')) return; y0 = body.scrollTop <= 0 ? e.touches[0].clientY : null; dy = 0; body.style.transition = 'none'; }, { passive: true });
+  body.addEventListener('touchmove', (e) => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy <= 0) { dy = 0; body.style.transform = ''; return; } // scrolling up inside the sheet: let it scroll
+    if (e.cancelable) e.preventDefault();
+    body.style.transform = `translateY(${dy}px)`;
+  }, { passive: false });
+  const end = () => {
+    if (y0 === null) return; y0 = null;
+    body.style.transition = 'transform .2s';
+    if (dy > 110) { body.style.transform = 'translateY(100%)'; setTimeout(dismissSheet, 180); } else body.style.transform = '';
+  };
+  body.addEventListener('touchend', end); body.addEventListener('touchcancel', end);
+  $('#sheet-bg').addEventListener('touchmove', (e) => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+}
 
 const urls = new Map();
 async function blobUrl(key) {
