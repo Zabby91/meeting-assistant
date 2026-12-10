@@ -196,16 +196,16 @@ async function renderHome() {
   if (S.view !== 'home') return; // the user already moved on while this was loading
   const open = S.list.reduce((n, m) => n + (m.tasks || []).filter((t) => !t.done).length, 0);
   // Cards up top: meetings that still have open tasks, else the latest ones.
-  const withOpen = S.list.filter((m) => (m.tasks || []).some((t) => !t.done));
   // Meetings prepared ahead but not recorded yet come first, right after the + card.
   const planned = S.list.filter((m) => !m.samples && !(m.segments || []).length);
-  const cards = [...planned, ...(withOpen.length ? withOpen : S.list).filter((m) => !planned.includes(m))].slice(0, 5);
+  // Every meeting is in the carousel (newest first), so he can scroll through them all.
+  const cards = [...planned, ...S.list.filter((m) => !planned.includes(m))].slice(0, 30);
   app.innerHTML = `<div class="page home">
     <div class="homebar"><div class="hello">${new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · ${greeting()}</div><button class="iconbtn sqbtn" data-act="homemenu" aria-label="Menu: voices and settings">${ICON.dots}</button></div>
     <h1>Your<br><span class="lt">Meetings</span></h1>
     ${crashNote ? `<div class="warn">${esc(crashNote)}</div>` : ''}
     ${standalone ? '' : `<div class="warn">Install for best results: tap <b>Share</b> then <b>Add to Home Screen</b>, and open the app from its icon.</div>`}
-    <div class="carousel"><button class="mcard plan" data-act="plan" aria-label="Prepare a future meeting"><span class="plus">${ICON.plus}</span><span>Prepare a meeting</span></button>${cards.map((m, i) => mcard(m, i)).join('')}</div>
+    <div class="carousel"><button class="mcard plan" data-act="plan" aria-label="Prepare a future meeting"><span class="plus">${ICON.plus}</span><span>Prepare a meeting</span></button>${cards.map((m, i) => mcard(m, i)).join('')}${S.list.length > 30 ? `<button class="mcard plan" data-act="allmeetings"><span>See all ${S.list.length}</span></button>` : ''}</div>
     <div class="stats">
       <button class="stat" data-act="alltasks"><big>${open}</big><span>open task${open === 1 ? '' : 's'} ›</span></button>
       <button class="stat teal" data-act="allmeetings"><big>${S.list.length}</big><span>meeting${S.list.length === 1 ? '' : 's'}${mSize ? ' · ' + mSize : ''} ›</span></button>
