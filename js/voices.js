@@ -77,10 +77,10 @@ export async function identifySpeakers(m, onStatus = () => {}) {
   // take the listed person a leftover voice resembles most, if clearly more than it resembles anyone else.
   if (expected.size) {
     for (const p of pairs) {
-      if (usedK.has(p.k) || usedV.has(p.v.id) || !expected.has(p.v.id) || p.score < 0.55) continue;
+      if (usedK.has(p.k) || usedV.has(p.v.id) || !expected.has(p.v.id) || p.score < 0.72) continue; // two different people measured 0.74 on a real phone, so stay well above chance
       const rival = Math.max(-1, ...pairs.filter((q) => q.k === p.k && q.v.id !== p.v.id).map((q) => q.score));
       const rivalK = Math.max(-1, ...pairs.filter((q) => q.v.id === p.v.id && q.k !== p.k && !usedK.has(q.k)).map((q) => q.score));
-      if (p.score - rival < 0.05 || p.score - rivalK < 0.05) continue;
+      if (p.score - rival < 0.08 || p.score - rivalK < 0.08) continue;
       usedK.add(p.k); usedV.add(p.v.id); n++;
       m.speakers[p.k] = p.v.name; m.speakerVoice[p.k] = p.v.id; m.voiceScore[p.k] = +p.score.toFixed(2);
     }
