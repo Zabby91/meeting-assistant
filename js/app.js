@@ -928,33 +928,13 @@ function restoreSpeakers(m) {
   }
   m.speakers = names; delete m.keepSpk; delete m.keepNames; delete m.spkVecs;
 }
-// The user said who would be in the meeting: that tells us how many voices to look for (them plus the user)…
+// The user said who would be in the meeting: that tells us how many voices to look for (them plus the user).
+// It never names anyone: only the user's own voice is named automatically, everyone else is picked by hand.
 async function expectedSpeakers(m) {
   const a = m.attendees || []; if (!a.length) return 0;
   const me = (await db.listVoices().catch(() => [])).find((v) => v.me);
   const meListed = me && a.some((x) => x.voiceId === me.id || x.name.toLowerCase() === me.name.toLowerCase());
   return Math.min(6, a.length + (meListed ? 0 : 1));
-}
-// …and when every voice but one has a name and exactly one expected person is left, that voice is theirs,
-// provided that person has a saved voice (people without one are never named automatically).
-async function nameRemaining(m) {
-  const a = m.attendees || []; if (!a.length || !(m.segments || []).length) return 0;
-  const me = (await db.listVoices().catch(() => [])).find((v) => v.me);
-  const spks = [...new Set(m.segments.map((s) => s.spk))];
-  const isDefault = (k) => !m.speakers?.[k] || /^speaker \d+$/i.test(m.speakers[k]);
-  const unnamed = spks.filter(isDefault);
-  const taken = new Set(spks.filter((k) => !isDefault(k)).map((k) => m.speakers[k].toLowerCase()));
-  const vs = await db.listVoices().catch(() => []);
-  for (const x of a) if (!x.voiceId || !vs.some((v) => v.id === x.voiceId)) { const v = vs.find((y) => y.name.toLowerCase() === x.name.toLowerCase()); if (v) x.voiceId = v.id; }
-  const saved = new Set(vs.map((v) => v.id));
-  const left = a.filter((x) => x.voiceId && saved.has(x.voiceId) && !taken.has(x.name.toLowerCase()) && !(me && (x.voiceId === me.id || x.name.toLowerCase() === me.name.toLowerCase())));
-  // only safe when the user's own voice was found (or the user is not among the voices at all)
-  const meKnown = m.meSpk !== undefined && m.meSpk !== null && spks.includes(m.meSpk);
-  if (unnamed.length !== 1 || left.length !== 1 || !(meKnown || spks.length === a.length)) return 0;
-  if (a.some((x) => !x.voiceId || !saved.has(x.voiceId))) return 0; // someone without a saved voice is expected too: the voice could be theirs
-  m.speakers = m.speakers || {}; m.speakers[unnamed[0]] = left[0].name; m.speakerVoice = { ...(m.speakerVoice || {}), [unnamed[0]]: left[0].voiceId };
-  m.speakerGuess = { ...(m.speakerGuess || {}), [unnamed[0]]: true };
-  return 1;
 }
 async function processMeeting() {
   const m = S.m; if (S.job) return;
@@ -972,7 +952,6 @@ async function processMeeting() {
       await detectSpeakers(m, { count: m.keepSpk ? 0 : m.speakerCount || (await expectedSpeakers(m)), neural: settings.neural }, upd);
       restoreSpeakers(m);
       const recognised = await recognise(m, upd);
-      await nameRemaining(m);
       if (recognised) {
         try { const vs = (await db.listVoices()).filter((v) => !v.me).map((v) => v.name); fx.hello([...new Set(Object.values(m.speakers || {}))].filter((n) => vs.includes(n))); } catch {}
       }
@@ -1013,7 +992,6 @@ async function redoSpeakers(count) {
   const n = await detectSpeakers(m, { count, neural: settings.neural });
   for (let i = 0; i < n; i++) if (keepNames[i] && !/^Speaker \d+$/.test(keepNames[i])) m.speakers[i] = keepNames[i];
   await recognise(m, (st) => { if (st.phase === 'voicemodel') toast(`Downloading voice model… ${Math.round(st.pct * 100)}%`, 60000); });
-  await nameRemaining(m);
   await save(); toast(`${n} speaker${n > 1 ? 's' : ''} found`); render();
 }
 
@@ -1331,16 +1309,34 @@ const actions = {
         ${sents.map((t, i) => `<button class="${pick === i ? 'on' : ''} sent" data-act="segspk" data-id="${s.id}" data-sent="${i}">${esc(t)}</button>`).join('')}</div>` : `<div class="wsquote">“${esc(s.text)}”<small>${fmtTime(s.start)} · now: ${esc(spkName(m, s.spk))}</small></div>`}
       <div class="mgtitle">${Object.keys(sc).length ? 'HOW CLOSE EACH SAVED VOICE IS' : 'PEOPLE IN THIS MEETING'}</div>
       ${ids.map((i) => `<button class="wsp c${i % 6} ${i === s.spk ? 'on' : ''}" data-act="spkset" data-id="${s.id}" data-spk="${i}" ${sdata}><span class="vav">${esc(initials(spkName(m, i)))}</span><span class="mtx"><b>${esc(spkName(m, i))}</b>${pbar(spkName(m, i))}</span></button>`).join('')}
+      ${(() => {
+        const mine = spkName(m, s.spk).toLowerCase();
+        const cand = new Map();
+        for (const v of S.voices || []) cand.set(v.name.toLowerCase(), v.name);
+        for (const a of m.attendees || []) if (!cand.has(a.name.toLowerCase())) cand.set(a.name.toLowerCase(), a.name);
+        const list = [...cand].filter(([k]) => k !== mine).sort((x, y) => (sc[y[0]] ?? -1) - (sc[x[0]] ?? -1));
+        return list.length ? `<div class="mgtitle" id="spkpickt">WHO IS ${esc(spkName(m, s.spk)).toUpperCase()}? TAP TO NAME ALL THEIR LINES</div>
+          <div id="spkpicks" style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 10px">${list.map(([k, n]) => `<button data-act="spkpick" data-spk="${s.spk}" data-name="${esc(n)}">${esc(n)}${sc[k] !== undefined ? ` <span class="small dim">${Math.round(sc[k] * 100)}%</span>` : ''}</button>`).join('')}</div>` : '';
+      })()}
       <div class="wsacts"><button data-act="spkset" data-id="${s.id}" data-spk="new" ${sdata}>${MI.plus}New person</button><button data-act="wsmore">${MI.pen}Rename</button><button data-act="wsmore">${MI.wave}Remember</button></div>
       <details id="wsdet" style="margin-top:12px"><summary class="small dim" style="padding:8px 0">Rename ${esc(spkName(m, s.spk))} or remember this voice</summary>
       <div class="row"><input type="text" id="spkname" list="attlist" value="${esc(spkName(m, s.spk))}"><datalist id="attlist">${(m.attendees || []).map((a) => `<option value="${esc(a.name)}">`).join('')}</datalist><button class="primary" data-act="spkrename" data-spk="${s.spk}">Save</button></div>
-      ${m.voiceScore?.[s.spk] ? `<p class="small dim">Recognised from your saved voices (${Math.round(m.voiceScore[s.spk] * 100)}% match).</p>` : m.voiceNear?.[s.spk] ? `<p class="small dim">Closest saved voice: ${esc(m.voiceNear[s.spk].name)} (${Math.round(m.voiceNear[s.spk].score * 100)}% match, needs ${Math.round(MATCH * 100)}%).</p>` : ''}
+      ${m.voiceScore?.[s.spk] ? `<p class="small dim">Recognised from your saved voices (${Math.round(m.voiceScore[s.spk] * 100)}% match).</p>` : m.voiceNear?.[s.spk] ? `<p class="small dim">Closest saved voice: ${esc(m.voiceNear[s.spk].name)} (${Math.round(m.voiceNear[s.spk].score * 100)}% alike). The app does not name other people by itself: tap a name above to confirm.</p>` : ''}
       ${m.voiceError ? `<p class="small dim">Voice recognition failed: ${esc(m.voiceError)}</p>` : ''}
       <p class="small dim" id="voicediag">Voice read-out: ${!settings.voices ? 'recognising saved voices is switched off (four-dot menu, Voices).' : !m.voiceRun ? 'saved voices have not been compared for this meeting since the last update. Choose a speaker count in the ⋯ menu to run it.' : !(m.voiceAll || {})[s.spk] ? `no usable voice sample for this speaker. Compared against: ${esc(m.voiceRun.voices.join(', ') || 'no saved voices')}.` : esc(m.voiceAll[s.spk].sort((x, y) => y.score - x.score).map((x) => `${x.name} ${Math.round(x.score * 100)}%${x.blocked ? ' (ruled out by a "no" in the voice check)' : ''}`).join(', ')) + (m.speakerGuess?.[s.spk] ? '. Named as the only listed person left.' : '.')}</p>
       <button class="wide" data-act="spkremember" data-spk="${s.spk}">Remember this voice for future meetings</button>
       <button class="wide" data-act="spkremember" data-spk="${s.spk}" data-me="1">This is me: remember my voice</button></details></div>`);
   },
   wsmore() { const d = $('#wsdet'); if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); setTimeout(() => $('#spkname')?.focus(), 300); }
+  },
+  // The user says who a speaker is: every line of that speaker takes the name.
+  async spkpick(el) {
+    const m = S.m, k = +el.dataset.spk, name = el.dataset.name;
+    m.speakers = m.speakers || {}; m.speakers[k] = name;
+    const v = (S.voices || []).find((x) => x.name.toLowerCase() === name.toLowerCase());
+    m.speakerVoice = { ...(m.speakerVoice || {}) }; if (v) m.speakerVoice[k] = v.id; else delete m.speakerVoice[k];
+    if (v && v.me) m.meSpk = k; else if (m.meSpk === k) delete m.meSpk;
+    await save(); closeSheet(); render(); toast(`Named ${name}`);
   },
   async spkrename(el) { const v = $('#spkname').value.trim(); if (v) { S.m.speakers = S.m.speakers || {}; S.m.speakers[el.dataset.spk] = v; await save(); } closeSheet(); render(); },
   async spkremember(el) {
@@ -1510,7 +1506,7 @@ const actions = {
     const n = groups.reduce((k, g) => k + g.tasks.length, 0);
     await copy(buildTasksPrompt(groups));
     const pics = groups.some((g) => g.tasks.some((t) => { const s = t.slide ? getSlides(g.m).find((x) => x.n === t.slide) : null; return s && s.img; }));
-    sheet(`<h2>Prompt for ${n} task${n > 1 ? 's' : ''} copied</h2><p class="small dim">Open a new chat in Claude and paste. Claude will first say what it understood and ask you questions before doing the work.${pics ? ' Tip: attach the deck or photos of the slides so Claude can see them.' : ''}</p>
+    sheet(`<h2>Prompt for ${n} task${n > 1 ? 's' : ''} copied</h2><p class="small dim">Open a new chat in Claude and paste. Claude will first say what it understood and ask you questions before doing the work. Before you paste, check that the deck and any files Claude needs are in the FOR CLAUDE folder.</p>
       <a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="primary wide">Open Claude</button></a>
       <button class="wide" data-act="closesheet">Done</button>`);
   },
@@ -1518,7 +1514,7 @@ const actions = {
     const t = S.m.tasks.find((x) => x.id == el.dataset.id); if (!t) return;
     await copy(buildTaskPrompt(S.m, t));
     const s = t.slide ? getSlides(S.m).find((x) => x.n === t.slide) : null;
-    sheet(`<h2>Prompt copied</h2><p class="small dim">Open a new chat in Claude and paste. Claude will first say what it understood and ask you questions before doing the task.${s && s.img ? ' Tip: attach a photo or the file of the slide so Claude can see it.' : ''}</p>
+    sheet(`<h2>Prompt copied</h2><p class="small dim">Open a new chat in Claude and paste. Claude will first say what it understood and ask you questions before doing the task. Before you paste, check that the deck and any files Claude needs are in the FOR CLAUDE folder.</p>
       <a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="primary wide">Open Claude</button></a>
       <button class="wide" data-act="closesheet">Done</button>`);
   },
