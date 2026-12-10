@@ -93,31 +93,3 @@ export const wake = {
   async off() { try { await this.lock?.release(); } catch {} this.lock = null; },
   get active() { return !!(this.lock && !this.lock.released); },
 };
-
-// Decode an imported audio file into 16 kHz PCM chunks for a meeting.
-export async function importAudioFile(meeting, file, onProgress = () => {}) {
-  const AC = window.AudioContext || window.webkitAudioContext;
-  const ctx = new AC();
-  onProgress('Decoding audio…');
-  const buf = await file.arrayBuffer();
-  const audio = await new Promise((res, rej) => ctx.decodeAudioData(buf, res, rej));
-  ctx.close();
-  const len = Math.ceil(audio.duration * SR);
-  const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  const off = new OAC(1, len, SR);
-  const src = off.createBufferSource(); src.buffer = audio; src.connect(off.destination); src.start();
-  onProgress('Resampling…');
-  const res = await off.startRendering();
-  const f = res.getChannelData(0);
-  meeting.chunkOffsets = []; meeting.samples = 0;
-  for (let i = 0; i < f.length; i += CHUNK) {
-    const n = Math.min(CHUNK, f.length - i);
-    const out = new Int16Array(n);
-    for (let k = 0; k < n; k++) { const v = Math.max(-1, Math.min(1, f[i + k])); out[k] = v < 0 ? v * 32768 : v * 32767; }
-    await db.putChunk(meeting.id, meeting.chunkOffsets.length, out);
-    meeting.chunkOffsets.push(meeting.samples);
-    meeting.samples += n;
-  }
-  meeting.duration = meeting.samples / SR;
-  await db.putMeeting(meeting);
-}

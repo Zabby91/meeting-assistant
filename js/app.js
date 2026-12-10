@@ -1,5 +1,6 @@
 import { db, buildWav, SR } from './db.js';
-import { Recorder, wake, importAudioFile } from './recorder.js';
+import { Recorder, wake } from './recorder.js';
+import { importAudioFile } from './audio-import.js';
 import { transcribeMeeting, resetWorker } from './transcribe.js';
 import { detectSpeakers } from './speakers.js';
 import { getSlides, hasDeck, importPdf, importPptx, linkSlides } from './slides.js';
@@ -67,10 +68,12 @@ async function ensureAudio2(silent) {
   if (!m || !m.samples || (P.id === m.id && P.url)) return;
   if (P.url) URL.revokeObjectURL(P.url);
   if (!silent) toast('Preparing audio…');
-  P.url = URL.createObjectURL(await buildWav(m)); P.id = m.id;
+  const orig = m.origAudio ? await db.getBlob(m.origAudio) : null;
+  P.url = URL.createObjectURL(orig || (await buildWav(m))); P.id = m.id;
   audio.src = P.url;
   await new Promise((res) => { audio.onloadedmetadata = res; audio.onerror = res; setTimeout(res, 4000); });
   $('#seek').max = m.duration;
+  $('#seek').value = 0;
 }
 async function jump(t) {
   if (!S.m || !S.m.samples || S.rec) return;
@@ -520,7 +523,12 @@ $('#file-deck').onchange = async (e) => {
 $('#file-audio').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
   const m = S.m;
-  try { await importAudioFile(m, f, (s) => toast(s, 120000)); toast('Audio imported'); render(); processMeeting(); }
+  try {
+    await wake.on();
+    await importAudioFile(m, f, (s) => toast(s, 120000));
+    if (f.size < 400e6) { try { await db.putBlob(`${m.id}/orig`, f); m.origAudio = `${m.id}/orig`; await db.putMeeting(m); } catch (e) { console.warn('could not keep original file', e); } }
+    toast('Audio imported'); render(); ensureAudio(true); processMeeting();
+  }
   catch (err) { console.error(err); toast('Could not read that audio file: ' + (err?.message || err), 5000); }
 };
 
