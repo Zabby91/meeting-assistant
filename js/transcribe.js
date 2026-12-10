@@ -57,13 +57,16 @@ export async function transcribeMeeting(m, settings, onStatus, shouldStop = () =
     let pcm = await readPcm(m, pos, pos + WINDOW_S * SR);
     if (!last) pcm = pcm.subarray(0, quietCut(pcm));
     const n = pcm.length;
+    let peak = 0; for (let i = 0; i < n; i += 16) { const a = Math.abs(pcm[i]); if (a > peak) peak = a; }
+    if (peak < 0.004) { pos += n; m.transcribedSamples = pos; onStatus({ phase: 'transcribe', pct: pos / m.samples }); continue; }
     const send = new Float32Array(pcm); // own buffer for transfer
     const res = await call(
       { cmd: 'transcribe', audio: send, model: settings.model, language: settings.language, preferGpu: settings.gpu !== false },
       (ev) => {
         if (ev.type === 'download') onStatus({ phase: 'download', pct: ev.loaded / ev.total });
         if (ev.type === 'device') m.asrDevice = ev.device;
-        if (ev.type === 'stage') { try { ev.stage ? localStorage.setItem('crumb', JSON.stringify({ stage: ev.stage, model: settings.model, gpu: settings.gpu !== false && ev.stage.includes('graphics') || m.asrDevice === 'webgpu' })) : localStorage.removeItem('crumb'); } catch {} }
+        if (ev.type === 'stage' && ev.threads) m.asrThreads = ev.threads;
+        if (ev.type === 'stage') { try { ev.stage ? localStorage.setItem('crumb', JSON.stringify({ stage: ev.stage, model: settings.model, threads: ev.threads || 1, gpu: settings.gpu !== false && ev.stage.includes('graphics') || m.asrDevice === 'webgpu' })) : localStorage.removeItem('crumb'); } catch {} }
       },
       [send.buffer],
     );

@@ -18,7 +18,7 @@ const MODELS = [
 const LANGS = [['auto', 'Auto-detect'], ['english', 'English'], ['italian', 'Italiano'], ['french', 'Français'], ['german', 'Deutsch'], ['spanish', 'Español']];
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 // iPhones start on the lightest, safest setup; it can be raised in Settings once it works.
-const settings = Object.assign(IOS ? { model: MODELS[0][0], language: 'auto', neural: false, gpu: false } : { model: MODELS[1][0], language: 'auto', neural: false, gpu: true }, JSON.parse(localStorage.getItem('settings') || '{}'));
+const settings = Object.assign(IOS ? { model: MODELS[0][0], language: 'auto', neural: false, gpu: false, coi: true } : { model: MODELS[1][0], language: 'auto', neural: false, gpu: true, coi: true }, JSON.parse(localStorage.getItem('settings') || '{}'));
 const saveSettings = () => localStorage.setItem('settings', JSON.stringify(settings));
 // If the browser killed the page during transcription last time, step down to a safer setup and say so.
 let crashNote = '';
@@ -28,6 +28,7 @@ try {
     localStorage.removeItem('crumb');
     let fix = '';
     if (c.gpu) { settings.gpu = false; fix = 'I switched Processor to Compatibility.'; }
+    else if (c.threads > 1) { settings.coi = false; fix = 'I switched Speed to Single-core.'; }
     else if (settings.model !== MODELS[0][0]) { settings.model = MODELS[0][0]; fix = 'I switched to the Fast model, which needs less memory.'; }
     else fix = 'It is already on the lightest setup, so please report this.';
     saveSettings();
@@ -133,6 +134,9 @@ async function renderHome() {
       <select data-set="neural"><option value="0" ${settings.neural ? '' : 'selected'}>Basic (instant, no download)</option><option value="1" ${settings.neural ? 'selected' : ''}>Better (voice model, ~100 MB download)</option></select>
       <p class="small dim">Processor</p>
       <select data-set="gpu"><option value="1" ${settings.gpu ? 'selected' : ''}>Automatic (graphics chip when available, faster)</option><option value="0" ${settings.gpu ? '' : 'selected'}>Compatibility (slower, use if transcription fails)</option></select>
+      <p class="small dim">Speed</p>
+      <select data-set="coi"><option value="1" ${settings.coi ? 'selected' : ''}>Multi-core (faster)</option><option value="0" ${settings.coi ? '' : 'selected'}>Single-core (use if transcription fails)</option></select>
+      <p class="small dim">${self.crossOriginIsolated ? 'Multi-core is active.' : settings.coi ? 'Multi-core starts after the app reloads once.' : ''}</p>
       <p class="small dim">Everything is processed and stored on this phone. Models are downloaded once, then work offline. ${usage}</p>
     </div></div>`;
 }
@@ -192,7 +196,7 @@ function tabRecord() {
   const started = (m.transcribedSamples || 0) > 0;
   return `<div class="card"><b>Recording saved</b><p class="dim small">${fmtTime(m.duration)} of audio · ${(m.marks || []).filter((k) => k.img).length} slide photos${deck ? ` · deck with ${m.slides.length} slides` : ''}</p>${snapsHtml(m)}</div>
     ${S.job ? jobHtml() : done
-      ? `<div class="card"><b>Transcript ready</b><p class="dim small">${m.segments.length} lines · ${Object.keys(m.speakers || {}).length || 1} speakers detected${m.asrDevice ? ` · ran on ${m.asrDevice === 'webgpu' ? 'GPU' : 'CPU'}` : ''}</p>
+      ? `<div class="card"><b>Transcript ready</b><p class="dim small">${m.segments.length} lines · ${Object.keys(m.speakers || {}).length || 1} speakers detected${m.asrDevice ? ` · ran on ${m.asrDevice === 'webgpu' ? 'GPU' : (m.asrThreads || 1) + ' core' + ((m.asrThreads || 1) > 1 ? 's' : '')}` : ''}</p>
           <button class="primary wide" data-act="tab" data-tab="tasks">Get the to-do list</button></div>`
       : `<button class="primary wide" data-act="process">${started ? `Resume transcription (${Math.round((m.transcribedSamples / m.samples) * 100)}% done)` : 'Transcribe now'}</button>
          <p class="small dim center">Runs on the phone, no internet needed after the first model download. Plug in for long meetings.</p>`}
@@ -358,7 +362,9 @@ async function processMeeting() {
       await db.putMeeting(m);
     }
   } catch (e) {
-    console.error(e); m.lastError = e.message; await db.putMeeting(m); resetWorker();
+    console.error(e); m.lastError = e.message;
+    if (self.crossOriginIsolated) m.lastError += '. If this keeps happening, go to Settings on the home screen and set Speed to Single-core.';
+    await db.putMeeting(m); resetWorker();
   }
   document.removeEventListener('visibilitychange', vis);
   try { localStorage.removeItem('crumb'); } catch {}
@@ -504,7 +510,8 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('change', (e) => {
   const k = e.target.dataset?.set; if (!k) return;
-  settings[k] = k === 'neural' || k === 'gpu' ? e.target.value === '1' : e.target.value; saveSettings();
+  settings[k] = k === 'neural' || k === 'gpu' || k === 'coi' ? e.target.value === '1' : e.target.value; saveSettings();
+  if (k === 'coi') registerSW(true);
 });
 
 $('#file-deck').onchange = async (e) => {
@@ -534,6 +541,23 @@ $('#file-audio').onchange = async (e) => {
 
 window.addEventListener('beforeunload', (e) => { if (S.rec || S.job) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('pagehide', () => { if (S.rec) S.rec.flush(); });
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+// Service worker: offline support, and in multi-core mode the isolation headers that allow threads.
+async function registerSW(reloadAfter) {
+  if (!('serviceWorker' in navigator) || !(location.protocol === 'https:' || location.hostname === 'localhost')) return;
+  try {
+    const want = settings.coi ? '1' : '0';
+    const reg = await navigator.serviceWorker.register('sw.js?coi=' + want);
+    await navigator.serviceWorker.ready;
+    const mismatch = (want === '1') !== !!self.crossOriginIsolated;
+    // one automatic reload so the new mode takes effect (never while recording or transcribing)
+    if (mismatch && !S.rec && !S.job && (reloadAfter || sessionStorage.getItem('coiTried') !== want)) {
+      sessionStorage.setItem('coiTried', want);
+      const go = () => { if (S.view === 'home' && !S.rec && !S.job) location.reload(); };
+      const sw = reg.installing || reg.waiting;
+      if (sw) sw.addEventListener('statechange', () => { if (sw.state === 'activated') go(); }); else if (reg.active) go();
+    }
+  } catch (e) { console.warn('service worker', e); }
+}
+registerSW(false);
 window.__S = S; // for debugging
 render();
