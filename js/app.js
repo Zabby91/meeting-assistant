@@ -106,8 +106,22 @@ function markNow() {
 }
 
 // ---- rendering ----------------------------------------------------------------
+const ICON = {
+  back: '<svg class="i" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></svg>',
+  more: '<svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>',
+  mic: '<svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>',
+  cam: '<svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+};
+const initials = (n) => { const w = String(n).trim().split(/\s+/); return /^Speaker$/i.test(w[0]) && w[1] ? 'S' + w[1] : (w[0][0] || '?').toUpperCase() + (w[1] ? w[1][0].toUpperCase() : ''); };
+const avatar = (m, i) => `<span class="av c${i % 6}">${esc(initials(spkName(m, i)))}</span>`;
+const spkIds = (m) => { const ids = [...new Set((m.segments || []).map((s) => s.spk))]; return ids.length ? ids.sort((a, b) => a - b) : []; };
+const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
+
 function render() {
   $('#playerbar').hidden = !(S.view === 'meeting' && S.m && S.m.samples > 0 && !S.rec);
+  const live = S.view === 'meeting' && !!S.rec && S.tab === 'record';
+  document.body.classList.toggle('live', live);
+  const tc = $('meta[name=theme-color]'); if (tc) tc.content = live ? '#4C2FD1' : '#F6F5FB';
   if (S.view === 'home') return renderHome();
   renderMeeting();
 }
@@ -116,15 +130,28 @@ async function renderHome() {
   S.list = await db.listMeetings();
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   let usage = '';
-  try { const e = await navigator.storage.estimate(); usage = `${(e.usage / 1e6).toFixed(0)} MB used on this phone`; } catch {}
+  try { const e = await navigator.storage.estimate(); usage = `${(e.usage / 1e6).toFixed(0)} MB`; } catch {}
+  const open = S.list.reduce((n, m) => n + (m.tasks || []).filter((t) => !t.done).length, 0);
   app.innerHTML = `<div class="page">
+    <div class="hello">${greeting()}</div>
     <h1>Meetings</h1>
     ${crashNote ? `<div class="warn">${esc(crashNote)}</div>` : ''}
     ${standalone ? '' : `<div class="warn">Install for best results: tap <b>Share</b> then <b>Add to Home Screen</b>, and open the app from its icon.</div>`}
-    <button class="primary wide" data-act="new">＋ New meeting</button>
-    ${S.list.map((m) => `<button class="meeting" data-act="open" data-id="${m.id}"><b>${esc(m.title)}</b>
-      <span class="dim small">${new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} · ${m.duration ? fmtTime(m.duration) : 'not recorded'}${m.tasks?.length ? ` · ${m.tasks.filter((t) => !t.done).length} open tasks` : m.segments?.length ? ' · transcribed' : ''}</span></button>`).join('') || '<p class="dim center">No meetings yet.</p>'}
-    <h2>Settings</h2>
+    <button class="hero" data-act="new"><span class="grow"><b>Start a meeting</b><span class="sub">Everything stays on your phone</span></span><span class="mic">${ICON.mic}</span></button>
+    <div class="stats">
+      <div class="stat"><big>${open}</big><span>open task${open === 1 ? '' : 's'}</span></div>
+      <div class="stat teal"><big>${S.list.length}</big><span>meeting${S.list.length === 1 ? '' : 's'}${usage ? ' · ' + usage : ''}</span></div>
+    </div>
+    ${S.list.length ? '<div class="sechead">Recent</div>' : ''}
+    ${S.list.map((m) => {
+      const ids = Object.keys(m.speakers || {}).map(Number).slice(0, 3);
+      const nOpen = (m.tasks || []).filter((t) => !t.done).length;
+      const when = new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+      const info = [when, m.duration ? fmtTime(m.duration) : 'not recorded', m.tasks?.length ? `${nOpen} open task${nOpen === 1 ? '' : 's'}` : m.segments?.length ? 'transcribed' : ''].filter(Boolean).join(' · ');
+      return `<button class="meeting" data-act="open" data-id="${m.id}"><span class="grow"><b>${esc(m.title)}</b><span class="dim">${info}</span></span>
+        ${ids.length ? `<span class="avs">${ids.map((i) => avatar(m, i)).join('')}</span>` : ''}</button>`;
+    }).join('') || '<p class="dim center" style="margin-top:28px">No meetings yet. Tap Start a meeting.</p>'}
+    <details class="settings"><summary>Settings</summary>
     <div class="card">
       <p class="small dim">Transcription quality</p>
       <select data-set="model">${MODELS.map(([v, l]) => `<option value="${v}" ${settings.model === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -137,8 +164,8 @@ async function renderHome() {
       <p class="small dim">Speed</p>
       <select data-set="coi"><option value="1" ${settings.coi ? 'selected' : ''}>Multi-core (faster)</option><option value="0" ${settings.coi ? '' : 'selected'}>Single-core (use if transcription fails)</option></select>
       <p class="small dim">${self.crossOriginIsolated ? 'Multi-core is active.' : settings.coi ? 'Multi-core starts after the app reloads once.' : ''}</p>
-      <p class="small dim">Everything is processed and stored on this phone. Models are downloaded once, then work offline. ${usage}</p>
-    </div></div>`;
+      <p class="small dim" style="font-weight:400">Everything is processed and stored on this phone. Models are downloaded once, then work offline.${usage ? ` ${usage} used.` : ''}</p>
+    </div></details></div>`;
 }
 
 function renderMeeting() {
@@ -146,8 +173,12 @@ function renderMeeting() {
   const nT = (m.tasks || []).filter((t) => !t.done).length;
   const tabs = [['record', 'Record'], ['transcript', 'Transcript'], ['slides', 'Slides'], ['tasks', 'Tasks' + (nT ? `<span class="badge">${nT}</span>` : '')]];
   const body = { record: tabRecord, transcript: tabTranscript, slides: tabSlides, tasks: tabTasks }[S.tab]();
+  const ids = spkIds(m);
+  const sub = [new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }), ids.length ? ids.map((i) => spkName(m, i)).join(', ') : ''].filter(Boolean).join(' · ');
   app.innerHTML = `<div class="page"><div class="top">
-      <div class="row"><button class="ghost" data-act="home" ${S.rec ? 'disabled' : ''}>‹ Back</button><h1 class="grow" data-act="rename">${esc(m.title)}</h1><button class="ghost" data-act="menu">•••</button></div>
+      <div class="row"><button class="iconbtn" data-act="home" aria-label="Back" ${S.rec ? 'disabled' : ''}>${ICON.back}</button>
+        <div class="ttl" data-act="rename"><b>${esc(m.title)}</b><span>${esc(sub)}</span></div>
+        <button class="iconbtn" data-act="menu" aria-label="More">${ICON.more}</button></div>
       <div class="tabs">${tabs.map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
     </div>${body}</div>`;
   hydrate();
@@ -172,21 +203,23 @@ function snapsHtml(m) {
 function tabRecord() {
   const m = S.m, deck = hasDeck(m);
   if (S.rec) {
-    return `<div class="timer" id="timer">${fmtTime(S.rec.seconds)}</div>
+    return `<div class="stage"><span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
+        <div class="clock"><div class="timer" id="timer">${fmtTime(S.rec.seconds)}</div><div class="lbl">Recording</div></div></div>
       <div class="meter"><i id="meter"></i></div>
-      <div id="recwarn"></div>
-      <div class="recgrid">
-        <button class="big" data-act="snap">📷 Snap slide</button>
-        ${deck ? `<div class="card" style="grid-column:1/-1;margin:0"><p class="small dim center">Slide on screen (optional)</p>
-          <div class="stepper"><button data-act="slide-">−</button><b id="cur">${S.curSlide ? 'Slide ' + S.curSlide : 'Not set'}</b><button data-act="slide+">+</button></div></div>` : ''}
+      <div class="livesheet">
+        <div id="recwarn"></div>
+        ${deck ? `<div class="card" style="margin-top:0"><p class="small dim center" style="margin-top:0">Slide on screen (optional)</p>
+          <div class="stepper"><button data-act="slide-" aria-label="Previous slide">−</button><b id="cur">${S.curSlide ? 'Slide ' + S.curSlide : 'Not set'}</b><button data-act="slide+" aria-label="Next slide">+</button></div></div>` : ''}
+        <h2 style="margin-top:4px">Slides snapped</h2>
+        <div id="snaps">${snapsHtml(m) || '<p class="small dim">None yet. Tap Snap slide when a new slide is on screen.</p>'}</div>
+        <p class="small dim center" style="margin-top:20px">${wake.supported ? 'The screen stays on while recording.' : 'Set Auto-Lock to Never: this iPhone cannot keep the screen on automatically.'} Do not lock the phone or switch apps: iOS stops the microphone.</p>
       </div>
-      <div id="snaps">${snapsHtml(m)}</div>
-      <button class="danger wide" data-act="stop">■ Stop recording</button>
-      <p class="small dim center">${wake.supported ? 'The screen stays on while recording.' : 'Set Auto-Lock to Never: this iPhone cannot keep the screen on automatically.'} Do not lock the phone or switch apps: iOS stops the microphone.</p>`;
+      <div class="livebar"><button class="snapbtn" data-act="snap">${ICON.cam} Snap slide</button><button class="stopbtn" data-act="stop"><i></i> Stop</button></div>`;
   }
   if (!m.samples) {
-    return `<button class="recbtn" data-act="rec">REC</button>
-      <p class="center dim">Tap to start recording.</p>
+    return `<div class="stage"><span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
+        <button class="recbtn" data-act="rec">${ICON.mic}Record</button></div>
+      <p class="center dim" style="margin-top:-6px">Tap to start recording.</p>
       <div class="card"><b>Slides</b><p class="small dim">${deck ? `${esc(m.deckName)} · ${m.slides.length} slides loaded.` : 'Optional: load the deck now (PDF works best, PPTX is text only). You can also just snap photos of the screen during the meeting, or add the deck later.'}</p>
         <button class="wide" data-act="deck">${deck ? 'Replace deck' : 'Import deck (PDF / PPTX)'}</button></div>
       <button class="ghost wide" data-act="audiofile">Use an existing audio file instead</button>
@@ -204,16 +237,33 @@ function tabRecord() {
     ${!deck ? `<button class="wide" data-act="deck">Import deck (PDF / PPTX)</button>` : ''}`;
 }
 
-function slideChip(s) { return `<button class="chip sl ${s.slide ? '' : 'none'}" data-act="segslide" data-id="${s.id}">${s.slide ? 'Slide ' + s.slide : '+ slide'}</button>`; }
+function slideChip(s) { return `<button class="sl ${s.slide ? '' : 'none'}" data-act="segslide" data-id="${s.id}">${s.slide ? 'Slide ' + s.slide : '+ slide'}</button>`; }
 
 function tabTranscript() {
   const m = S.m, segs = m.segments || [];
   if (!segs.length) return `<p class="dim center" style="margin-top:40px">${m.samples ? 'Not transcribed yet. Go to Record and tap Transcribe.' : 'Record the meeting first.'}</p>${S.job ? jobHtml() : ''}`;
-  return `${S.job ? jobHtml() : ''}<p class="small dim">Tap a line to play from there. Tap a name to rename or fix the speaker. Tap the slide tag to correct it.</p>` +
-    segs.map((s) => `<div class="seg" data-id="${s.id}"><div class="meta">
-      <button class="chip t" data-act="jump" data-t="${s.start}">▶ ${fmtTime(s.start)}</button>
-      <button class="chip s${s.spk % 6}" data-act="segspk" data-id="${s.id}">${esc(spkName(m, s.spk))}</button>${slideChip(s)}</div>
-      <div data-act="jump" data-t="${s.start}">${esc(s.text)}</div></div>`).join('');
+  const slides = getSlides(m), tasks = (m.tasks || []).filter((t) => t.t !== null && t.t !== undefined);
+  let prevSlide = null, prevSpk = null, prevEnd = -1;
+  const out = segs.map((s, i) => {
+    let h = '';
+    if (s.slide && s.slide !== prevSlide) {
+      const sl = slides.find((x) => x.n === s.slide);
+      h += `<button class="slidecard" data-act="viewslide" data-n="${s.slide}">${sl && sl.img ? `<img data-blob="${sl.img}" alt="">` : `<div class="ph">${sl ? esc((sl.text || '').slice(0, 160)) : ''}</div>`}Slide ${s.slide}${sl && sl.source !== 'photo' && sl.title ? ' · ' + esc(sl.title) : ''}</button>`;
+      prevSpk = null;
+    }
+    prevSlide = s.slide || prevSlide;
+    const cont = s.spk === prevSpk && s.start - prevEnd < 20;
+    prevSpk = s.spk; prevEnd = s.end ?? s.start;
+    const next = segs[i + 1] ? segs[i + 1].start : Infinity;
+    const mine = tasks.filter((t) => t.t >= s.start - 0.5 && t.t < next - 0.5);
+    h += `<div class="seg c${s.spk % 6}${cont ? ' cont' : ''}" data-id="${s.id}">${avatar(m, s.spk)}<div class="bw">
+      <div class="meta">${cont ? '' : `<button class="who" data-act="segspk" data-id="${s.id}">${esc(spkName(m, s.spk))}</button>·`}
+        <button class="t" data-act="jump" data-t="${s.start}">${fmtTime(s.start)}</button>·${slideChip(s)}</div>
+      <div class="bub" data-act="jump" data-t="${s.start}">${esc(s.text)}</div>
+      ${mine.map((t) => `<button class="taskchip" data-act="tab" data-tab="tasks"><i>✓</i>${esc(t.text)}</button>`).join('')}</div></div>`;
+    return h;
+  }).join('');
+  return `${S.job ? jobHtml() : ''}<p class="small dim">Tap a bubble to play from there. Tap a name to rename or fix the speaker, or the slide tag to correct it.</p>` + out;
 }
 
 function slideThumb(s, cls = '') {
@@ -243,21 +293,21 @@ function tabTasks() {
   if (!(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Transcribe the meeting first, then come back here.</p>`;
   const has = (m.tasks || []).length > 0;
   const stepsHtml = `<div class="steps">
-    <div class="card"><b> Copy the meeting for Claude</b><p class="small dim">Copies the transcript, speakers and slide list with instructions.</p><button class="primary wide" data-act="copyprompt">Copy prompt</button></div>
-    <div class="card"><b> Paste it into Claude</b><p class="small dim">Open a new chat, paste, send. Then copy Claude's whole reply.</p><a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="wide">Open Claude</button></a></div>
-    <div class="card"><b> Paste Claude's reply here</b><textarea id="reply" placeholder="Paste Claude's reply"></textarea>
+    <div class="card"><b>Copy the meeting for Claude</b><p class="small dim">Copies the transcript, speakers and slide list with instructions.</p><button class="primary wide" data-act="copyprompt">Copy prompt</button></div>
+    <div class="card"><b>Paste it into Claude</b><p class="small dim">Open a new chat, paste, send. Then copy Claude's whole reply.</p><a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="wide">Open Claude</button></a></div>
+    <div class="card"><b>Paste Claude's reply here</b><textarea id="reply" placeholder="Paste Claude's reply"></textarea>
       <div class="row"><button data-act="pastereply">Paste</button><button class="primary grow" data-act="parsereply">Create to-do list</button></div></div></div>`;
   if (!has) return stepsHtml;
   const slides = getSlides(m);
   const open = m.tasks.filter((t) => !t.done).length;
-  return `<p class="small dim">${open} open of ${m.tasks.length}. Tap the time to hear the moment it was said.</p>` + groupTasks(m).map((g) => {
+  return `<p class="small dim">${open} open of ${m.tasks.length}. Tap a time to hear the moment it was said.</p>` + groupTasks(m).map((g) => {
     const s = slides.find((x) => x.n === g.slide);
     return `<div class="tgroup"><div class="thead" ${g.slide ? `data-act="viewslide" data-n="${g.slide}"` : ''}>${g.slide ? (s && s.img ? `<img data-blob="${s.img}" alt="">` : `<div class="ph">${g.slide}</div>`) : ''}
-      <div><b>${g.slide ? 'Slide ' + g.slide : 'General'}</b><div class="small dim">${s && s.source !== 'photo' ? esc(s.title) : ''}</div></div></div>
-      ${g.tasks.map((t) => `<div class="task ${t.done ? 'done' : ''}"><input type="checkbox" data-act="toggle" data-id="${t.id}" ${t.done ? 'checked' : ''}>
-        <div class="grow"><div class="tx">${esc(t.text)}</div>${t.owner || t.by ? `<div class="small dim">${t.owner ? 'Owner: ' + esc(t.owner) : ''}${t.owner && t.by ? ' · ' : ''}${t.by ? 'Asked by ' + esc(t.by) : ''}</div>` : ''}${t.quote ? `<div class="q">“${esc(t.quote)}”</div>` : ''}</div>
-        ${t.t !== null ? `<button class="jump" data-act="jump" data-t="${Math.max(0, t.t - 3)}">▶ ${fmtTime(t.t)}</button>` : ''}</div>`).join('')}</div>`;
-  }).join('') + `<button class="wide" data-act="copytasks">Copy to-do list as text</button>
+      <div><div class="k">${g.slide ? 'Slide ' + g.slide : 'General'}</div>${s && s.source !== 'photo' && s.title ? `<div class="n">${esc(s.title)}</div>` : ''}</div></div>
+      ${g.tasks.map((t) => `<div class="task ${t.done ? 'done' : ''}"><input type="checkbox" data-act="toggle" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
+        <div class="grow"><div class="tx">${esc(t.text)}</div>${t.owner ? `<div class="small dim">Owner: ${esc(t.owner)}</div>` : ''}${t.quote ? `<div class="q">“${esc(t.quote)}”</div>` : ''}
+        ${t.t !== null ? `<button class="jump" data-act="jump" data-t="${Math.max(0, t.t - 3)}"><i>▶</i>${t.by ? esc(t.by) + ' at ' : ''}${fmtTime(t.t)}</button>` : ''}</div></div>`).join('')}</div>`;
+  }).join('') + `<button class="primary wide" data-act="copytasks">Copy to-do list as text</button>
     <details><summary class="dim small" style="padding:10px 0">Redo the to-do list</summary>${stepsHtml}</details>`;
 }
 
