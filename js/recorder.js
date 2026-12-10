@@ -93,3 +93,31 @@ export const wake = {
   async off() { try { await this.lock?.release(); } catch {} this.lock = null; },
   get active() { return !!(this.lock && !this.lock.released); },
 };
+
+// Record a short voice sample straight into memory (16 kHz mono).
+export async function captureSnippet(seconds, onTick = () => {}) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC();
+  try {
+    await ctx.audioWorklet.addModule('js/recorder-worklet.js');
+    const src = ctx.createMediaStreamSource(stream);
+    const node = new AudioWorkletNode(ctx, 'rec16k', { numberOfInputs: 1, numberOfOutputs: 1 });
+    const mute = ctx.createGain(); mute.gain.value = 0;
+    src.connect(node); node.connect(mute); mute.connect(ctx.destination);
+    if (ctx.state !== 'running') await ctx.resume();
+    const want = seconds * SR, parts = []; let n = 0;
+    await new Promise((resolve, reject) => {
+      const to = setTimeout(() => reject(new Error('no sound from the microphone')), (seconds + 8) * 1000);
+      node.port.onmessage = (e) => {
+        parts.push(e.data); n += e.data.length;
+        let pk = 0; for (let i = 0; i < e.data.length; i += 8) pk = Math.max(pk, Math.abs(e.data[i]));
+        onTick(Math.max(0, seconds - n / SR), pk / 32768);
+        if (n >= want) { clearTimeout(to); node.port.onmessage = null; resolve(); }
+      };
+    });
+    const out = new Float32Array(n); let o = 0;
+    for (const p of parts) { for (let i = 0; i < p.length; i++) out[o + i] = p[i] / 32768; o += p.length; }
+    return out;
+  } finally { stream.getTracks().forEach((t) => t.stop()); try { await ctx.close(); } catch {} }
+}

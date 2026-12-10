@@ -119,3 +119,39 @@ export function groupTasks(m) {
   const keys = [...by.keys()].sort((a, b) => (a === 0) - (b === 0) || a - b);
   return keys.map((k) => ({ slide: k || null, tasks: by.get(k).sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9)) }));
 }
+
+// Prompt asking Claude to carry out one task from the list, after checking its understanding with me.
+export function buildTaskPrompt(m, task) {
+  const slides = getSlides(m);
+  const s = task.slide ? slides.find((x) => x.n === task.slide) : null;
+  const name = (i) => (m.speakers && m.speakers[i]) || 'Speaker ' + (i + 1);
+  const L = [];
+  L.push('I need your help carrying out one action item from a meeting. Everything you need to know about it is below.');
+  L.push('', '## The task', task.text);
+  if (task.owner) L.push(`Owner: ${task.owner}`);
+  if (task.by) L.push(`Requested by: ${task.by}`);
+  if (task.quote) L.push(`What was said: "${task.quote}"`);
+  L.push('', '## Context');
+  L.push(`Meeting: ${m.title || 'Untitled'} (${new Date(m.createdAt).toLocaleDateString([], { dateStyle: 'medium' })})`);
+  if (task.slide) {
+    L.push(`Slide concerned: slide ${task.slide}${s && s.source !== 'photo' && s.title ? ' — "' + s.title + '"' : ''}`);
+    if (s && s.text) L.push('Current text on that slide:', ...s.text.split('\n').filter(Boolean).map((x) => '> ' + x));
+    else L.push('I do not have the slide text here. If I attached a photo or the file of the slide, use it; if not and you need it, ask me for it.');
+    const others = (m.tasks || []).filter((t) => t.slide === task.slide && t.id !== task.id);
+    if (others.length) { L.push('Other changes requested on the same slide (for awareness only, do not do them now):', ...others.map((t) => '- ' + t.text)); }
+  }
+  if (task.t !== null && task.t !== undefined && (m.segments || []).length) {
+    const near = m.segments.filter((x) => x.end >= task.t - 60 && x.start <= task.t + 90);
+    if (near.length) {
+      L.push('', '## What was said around that moment', '(automatic transcript, so expect some mis-heard words)');
+      for (const x of near) L.push(`[${fmtTime(x.start)}] ${name(x.spk)}: ${x.text}`);
+    }
+  }
+  L.push('', '## How I want you to work');
+  L.push('1. First, tell me in two or three sentences what you understand the task to be and what the finished result should look like.');
+  L.push('2. Then ask me questions before doing any of the work. You can and should ask whenever something is unclear, ambiguous or missing, using what you know about this kind of task and the context above: for example the exact wording or numbers wanted, the audience, the source data, the format, the deadline, or a file you need me to attach. Number the questions, keep them specific, and only ask what would actually change the result. If the transcript and the task seem to disagree, point it out.');
+  L.push('3. Wait for my answers. Do not guess and do not start until I have replied.');
+  L.push('4. Then do the task and give me a result I can use directly' + (task.slide ? ' (for a slide change: the exact new text, numbers or layout to put on the slide)' : '') + '. List any assumptions you still had to make.');
+  L.push('', 'Reply in the language of the transcript.');
+  return L.join('\n');
+}

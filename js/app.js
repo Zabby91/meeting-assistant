@@ -1,10 +1,11 @@
 import { db, buildWav, SR } from './db.js';
-import { Recorder, wake } from './recorder.js';
+import { Recorder, wake, captureSnippet } from './recorder.js';
 import { importAudioFile } from './audio-import.js';
 import { transcribeMeeting, resetWorker } from './transcribe.js';
 import { detectSpeakers } from './speakers.js';
+import { identifySpeakers, rememberSpeaker, enrollSample, MATCH } from './voices.js';
 import { getSlides, hasDeck, importPdf, importPptx, linkSlides } from './slides.js';
-import { buildPrompt, parseReply, fmtTime, groupTasks, tasksAsText } from './tasks.js';
+import { buildPrompt, buildTaskPrompt, parseReply, fmtTime, groupTasks, tasksAsText } from './tasks.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -18,7 +19,7 @@ const MODELS = [
 const LANGS = [['auto', 'Auto-detect'], ['english', 'English'], ['italian', 'Italiano'], ['french', 'Français'], ['german', 'Deutsch'], ['spanish', 'Español']];
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 // iPhones start on the lightest, safest setup; it can be raised in Settings once it works.
-const settings = Object.assign(IOS ? { model: MODELS[0][0], language: 'auto', neural: false, gpu: false, coi: true } : { model: MODELS[1][0], language: 'auto', neural: false, gpu: true, coi: true }, JSON.parse(localStorage.getItem('settings') || '{}'));
+const settings = Object.assign(IOS ? { model: MODELS[0][0], language: 'auto', neural: false, gpu: false, coi: true, voices: true } : { model: MODELS[1][0], language: 'auto', neural: false, gpu: true, coi: true, voices: true }, JSON.parse(localStorage.getItem('settings') || '{}'));
 const saveSettings = () => localStorage.setItem('settings', JSON.stringify(settings));
 // If the browser killed the page during transcription last time, step down to a safer setup and say so.
 let crashNote = '';
@@ -27,12 +28,13 @@ try {
   if (c) {
     localStorage.removeItem('crumb');
     let fix = '';
-    if (c.gpu) { settings.gpu = false; fix = 'I switched Processor to Compatibility.'; }
+    if (c.voice) { settings.voices = false; fix = 'I turned off saved-voice recognition, which needs more memory than this phone gave it. The transcript itself is not affected.'; }
+    else if (c.gpu) { settings.gpu = false; fix = 'I switched Processor to Compatibility.'; }
     else if (c.threads > 1) { settings.coi = false; fix = 'I switched Speed to Single-core.'; }
     else if (settings.model !== MODELS[0][0]) { settings.model = MODELS[0][0]; fix = 'I switched to the Fast model, which needs less memory.'; }
     else fix = 'It is already on the lightest setup, so please report this.';
     saveSettings();
-    crashNote = `Last time the app was stopped by the phone while ${c.stage} (${c.model.split('/')[1]}). ${fix} Open the meeting and tap Transcribe to continue.`;
+    crashNote = `Last time the app was stopped by the phone while ${c.stage} (${c.model.split('/')[1] || c.model}). ${fix}${c.voice ? '' : ' Open the meeting and tap Transcribe to continue.'}`;
   }
 } catch {}
 
@@ -131,6 +133,8 @@ async function renderHome() {
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   let usage = '';
   try { const e = await navigator.storage.estimate(); usage = `${(e.usage / 1e6).toFixed(0)} MB`; } catch {}
+  const voices = await db.listVoices();
+  if (S.view !== 'home') return; // the user already moved on while this was loading
   const open = S.list.reduce((n, m) => n + (m.tasks || []).filter((t) => !t.done).length, 0);
   app.innerHTML = `<div class="page">
     <div class="hello">${greeting()}</div>
@@ -151,6 +155,14 @@ async function renderHome() {
       return `<button class="meeting" data-act="open" data-id="${m.id}"><span class="grow"><b>${esc(m.title)}</b><span class="dim">${info}</span></span>
         ${ids.length ? `<span class="avs">${ids.map((i) => avatar(m, i)).join('')}</span>` : ''}</button>`;
     }).join('') || '<p class="dim center" style="margin-top:28px">No meetings yet. Tap Start a meeting.</p>'}
+    <details class="settings" id="voices" ${S.voicesOpen ? 'open' : ''}><summary>Voices${voices.length ? ` (${voices.length})` : ''}</summary>
+    <div class="card">
+      <p class="small dim" style="font-weight:400">Saved voices are recognised and named automatically in every new meeting. They are stored only on this phone.</p>
+      ${voices.map((v) => `<div class="row" style="margin:8px 0"><b class="grow">${esc(v.name)}${v.me ? ' <span class="badge">me</span>' : ''}</b><span class="small dim">${v.n || 1} sample${(v.n || 1) > 1 ? 's' : ''}</span><button class="ghost" data-act="voicedel" data-id="${v.id}">Remove</button></div>`).join('')}
+      <button class="wide primary" data-act="voiceme">${voices.some((v) => v.me) ? 'Improve my voice with another sample' : 'Add my voice (15 seconds)'}</button>
+      <p class="small dim" style="font-weight:400">To add someone else: open a transcript, tap their name, type who it is and choose Remember this voice.</p>
+      <select data-set="voices"><option value="1" ${settings.voices ? 'selected' : ''}>Recognise saved voices: on</option><option value="0" ${settings.voices ? '' : 'selected'}>Recognise saved voices: off</option></select>
+    </div></details>
     <details class="settings"><summary>Settings</summary>
     <div class="card">
       <p class="small dim">Transcription quality</p>
@@ -188,7 +200,7 @@ function renderMeeting() {
 
 function jobHtml() {
   const j = S.job; if (!j) return '';
-  const label = { download: 'Downloading speech model (first time only)', transcribe: 'Transcribing on your phone', speakers: 'Detecting speakers', link: 'Linking slides' }[j.phase] || 'Working';
+  const label = { download: 'Downloading speech model (first time only)', transcribe: 'Transcribing on your phone', speakers: 'Detecting speakers', voicemodel: 'Downloading voice model (first time only)', voices: 'Recognising saved voices', link: 'Linking slides' }[j.phase] || 'Working';
   return `<div class="card" id="job"><b>${label}…</b><progress value="${j.pct || 0}" max="1"></progress>
     <p class="small dim">${j.phase === 'transcribe' && j.eta ? `About ${fmtTime(j.eta)} left (${j.rate.toFixed(1)}× real time). ` : ''}Keep the app open and the screen on.</p>
     <button class="wide" data-act="stopjob">Pause</button></div>`;
@@ -256,7 +268,7 @@ function tabTranscript() {
     prevSpk = s.spk; prevEnd = s.end ?? s.start;
     const next = segs[i + 1] ? segs[i + 1].start : Infinity;
     const mine = tasks.filter((t) => t.t >= s.start - 0.5 && t.t < next - 0.5);
-    h += `<div class="seg c${s.spk % 6}${cont ? ' cont' : ''}" data-id="${s.id}">${avatar(m, s.spk)}<div class="bw">
+    h += `<div class="seg c${s.spk % 6}${cont ? ' cont' : ''}${m.meSpk === s.spk ? ' me' : ''}" data-id="${s.id}">${avatar(m, s.spk)}<div class="bw">
       <div class="meta">${cont ? '' : `<button class="who" data-act="segspk" data-id="${s.id}">${esc(spkName(m, s.spk))}</button>·`}
         <button class="t" data-act="jump" data-t="${s.start}">${fmtTime(s.start)}</button>·${slideChip(s)}</div>
       <div class="bub" data-act="jump" data-t="${s.start}">${esc(s.text)}</div>
@@ -306,7 +318,8 @@ function tabTasks() {
       <div><div class="k">${g.slide ? 'Slide ' + g.slide : 'General'}</div>${s && s.source !== 'photo' && s.title ? `<div class="n">${esc(s.title)}</div>` : ''}</div></div>
       ${g.tasks.map((t) => `<div class="task ${t.done ? 'done' : ''}"><input type="checkbox" data-act="toggle" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
         <div class="grow"><div class="tx">${esc(t.text)}</div>${t.owner ? `<div class="small dim">Owner: ${esc(t.owner)}</div>` : ''}${t.quote ? `<div class="q">“${esc(t.quote)}”</div>` : ''}
-        ${t.t !== null ? `<button class="jump" data-act="jump" data-t="${Math.max(0, t.t - 3)}"><i>▶</i>${t.by ? esc(t.by) + ' at ' : ''}${fmtTime(t.t)}</button>` : ''}</div></div>`).join('')}</div>`;
+        ${t.t !== null ? `<button class="jump" data-act="jump" data-t="${Math.max(0, t.t - 3)}"><i>▶</i>${t.by ? esc(t.by) + ' at ' : ''}${fmtTime(t.t)}</button>` : ''}
+        <button class="jump askclaude" data-act="taskprompt" data-id="${t.id}"><i>✦</i>Ask Claude to do this</button></div></div>`).join('')}</div>`;
   }).join('') + `<button class="primary wide" data-act="copytasks">Copy to-do list as text</button>
     <details><summary class="dim small" style="padding:10px 0">Redo the to-do list</summary>${stepsHtml}</details>`;
 }
@@ -406,6 +419,7 @@ async function processMeeting() {
     if (ok) {
       upd({ phase: 'speakers', pct: 0 });
       await detectSpeakers(m, { count: m.speakerCount || 0, neural: settings.neural }, upd);
+      await recognise(m, upd);
       upd({ phase: 'link', pct: 1 });
       linkSlides(m);
       m.status = 'ready';
@@ -422,12 +436,25 @@ async function processMeeting() {
   if (S.m === m) render();
 }
 
+// Name speakers from the saved voices. Never fatal: the transcript is fine without it.
+async function recognise(m, upd = () => {}) {
+  m.voiceError = null;
+  if (!settings.voices) return 0;
+  try {
+    if (!(await db.listVoices()).length) return 0;
+    upd({ phase: 'voices', pct: 0 });
+    return await identifySpeakers(m, upd);
+  } catch (e) { console.error(e); m.voiceError = e.message; resetWorker(); return 0; }
+  finally { try { localStorage.removeItem('crumb'); } catch {} }
+}
+
 async function redoSpeakers(count) {
   const m = S.m; m.speakerCount = count; closeSheet(); toast('Detecting speakers…', 60000);
   m.segments.forEach((s) => delete s.spkManual);
   const keepNames = m.speakers; m.speakers = {};
   const n = await detectSpeakers(m, { count, neural: settings.neural });
   for (let i = 0; i < n; i++) if (keepNames[i] && !/^Speaker \d+$/.test(keepNames[i])) m.speakers[i] = keepNames[i];
+  await recognise(m, (st) => { if (st.phase === 'voicemodel') toast(`Downloading voice model… ${Math.round(st.pct * 100)}%`, 60000); });
   await save(); toast(`${n} speaker${n > 1 ? 's' : ''} found`); render();
 }
 
@@ -483,11 +510,49 @@ const actions = {
     const m = S.m, s = m.segments.find((x) => x.id == el.dataset.id);
     const ids = Object.keys(m.speakers || { 0: 1 }).map(Number);
     sheet(`<h2>Rename ${esc(spkName(m, s.spk))}</h2><div class="row"><input type="text" id="spkname" value="${esc(spkName(m, s.spk))}"><button class="primary" data-act="spkrename" data-spk="${s.spk}">Save</button></div>
+      ${m.voiceScore?.[s.spk] ? `<p class="small dim">Recognised from your saved voices (${Math.round(m.voiceScore[s.spk] * 100)}% match).</p>` : m.voiceNear?.[s.spk] ? `<p class="small dim">Closest saved voice: ${esc(m.voiceNear[s.spk].name)} (${Math.round(m.voiceNear[s.spk].score * 100)}% match, needs ${Math.round(MATCH * 100)}%).</p>` : ''}
+      ${m.voiceError ? `<p class="small dim">Voice recognition failed: ${esc(m.voiceError)}</p>` : ''}
+      <button class="wide" data-act="spkremember" data-spk="${s.spk}">Remember this voice for future meetings</button>
+      <button class="wide" data-act="spkremember" data-spk="${s.spk}" data-me="1">This is me: remember my voice</button>
       <h2>Or: this line was someone else</h2>${ids.filter((i) => i !== s.spk).map((i) => `<button class="wide" data-act="spkset" data-id="${s.id}" data-spk="${i}">${esc(spkName(m, i))}</button>`).join('')}
       <button class="wide" data-act="spkset" data-id="${s.id}" data-spk="new">New speaker</button>`);
     const inp = $('#spkname'); inp.focus(); inp.select();
   },
   async spkrename(el) { const v = $('#spkname').value.trim(); if (v) { S.m.speakers = S.m.speakers || {}; S.m.speakers[el.dataset.spk] = v; await save(); } closeSheet(); render(); },
+  async spkremember(el) {
+    const m = S.m, spk = +el.dataset.spk, me = el.dataset.me === '1';
+    let name = $('#spkname').value.trim();
+    if (!name || /^Speaker \d+$/.test(name)) { if (me) name = 'Me'; else return toast('Type the person\'s name first'); }
+    closeSheet(); toast('Saving voice…', 120000);
+    try {
+      await wake.on();
+      const v = await rememberSpeaker(m, spk, name, me, (st) => { if (st.phase === 'voicemodel') toast(`Downloading voice model… ${Math.round(st.pct * 100)}%`, 120000); });
+      m.speakers[spk] = v.name; await save();
+      toast(`${v.name}'s voice is saved for future meetings`, 3500);
+    } catch (e) { console.error(e); resetWorker(); toast('Could not save the voice: ' + e.message, 6000); }
+    finally { try { localStorage.removeItem('crumb'); } catch {} if (!S.rec && !S.job) wake.off(); }
+    render();
+  },
+  voiceme() {
+    S.voicesOpen = true;
+    sheet(`<h2>Add my voice</h2><p class="small dim">Hold the phone the way you do in meetings and talk normally for 15 seconds. Anything works: describe your day, or read an email aloud.</p>
+      <input type="text" id="vname" value="Me" placeholder="Your name">
+      <div class="timer" id="vtimer" style="font-size:40px">15</div><div class="meter"><i id="vmeter"></i></div>
+      <button class="primary wide" data-act="voicerec">Start</button>`);
+  },
+  async voicerec(el) {
+    const name = $('#vname').value.trim() || 'Me';
+    el.disabled = true; el.textContent = 'Listening…';
+    try {
+      const pcm = await captureSnippet(15, (left, lvl) => { const t = $('#vtimer'), mt = $('#vmeter'); if (t) t.textContent = Math.ceil(left); if (mt) mt.style.width = Math.min(100, lvl * 160) + '%'; });
+      el.textContent = 'Saving…'; toast('Analysing your voice…', 120000);
+      await enrollSample(name, pcm, true, (st) => { if (st.phase === 'voicemodel') toast(`Downloading voice model… ${Math.round(st.pct * 100)}%`, 120000); });
+      toast('Your voice is saved', 3000);
+    } catch (e) { console.error(e); resetWorker(); toast('Could not save the voice: ' + e.message, 6000); }
+    finally { try { localStorage.removeItem('crumb'); } catch {} }
+    closeSheet(); render();
+  },
+  async voicedel(el) { if (!confirm('Remove this saved voice?')) return; S.voicesOpen = true; await db.deleteVoice(el.dataset.id); render(); },
   async spkset(el) {
     const m = S.m, s = m.segments.find((x) => x.id == el.dataset.id);
     let spk = el.dataset.spk;
@@ -532,6 +597,15 @@ const actions = {
     S.m.tasks = tasks; await save(); toast(tasks.length + ' tasks created'); render(); window.scrollTo(0, 0);
   },
   async toggle(el) { const t = S.m.tasks.find((x) => x.id == el.dataset.id); t.done = el.checked; await save(); el.closest('.task').classList.toggle('done', t.done); },
+  async taskprompt(el) {
+    const t = S.m.tasks.find((x) => x.id == el.dataset.id); if (!t) return;
+    await copy(buildTaskPrompt(S.m, t));
+    const s = t.slide ? getSlides(S.m).find((x) => x.n === t.slide) : null;
+    sheet(`<h2>Prompt copied</h2><p class="small dim">Open a new chat in Claude and paste. Claude will first say what it understood and ask you questions before doing the task.${s && s.img ? ' Tip: attach a photo or the file of the slide so Claude can see it.' : ''}</p>
+      <a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="primary wide">Open Claude</button></a>
+      <button class="wide" data-act="closesheet">Done</button>`);
+  },
+  closesheet() { closeSheet(); },
   async copytasks() { await copy(tasksAsText(S.m)); },
 };
 
@@ -560,7 +634,7 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('change', (e) => {
   const k = e.target.dataset?.set; if (!k) return;
-  settings[k] = k === 'neural' || k === 'gpu' || k === 'coi' ? e.target.value === '1' : e.target.value; saveSettings();
+  settings[k] = k === 'neural' || k === 'gpu' || k === 'coi' || k === 'voices' ? e.target.value === '1' : e.target.value; saveSettings();
   if (k === 'coi') registerSW(true);
 });
 

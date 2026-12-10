@@ -1,6 +1,6 @@
 // Tiny IndexedDB wrapper. Everything stays on the device.
 const DB_NAME = 'meeting-assistant';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 let dbp = null;
 
 function open() {
@@ -12,6 +12,7 @@ function open() {
       if (!db.objectStoreNames.contains('meetings')) db.createObjectStore('meetings', { keyPath: 'id' });
       if (!db.objectStoreNames.contains('chunks')) db.createObjectStore('chunks'); // key: [meetingId, idx] -> ArrayBuffer (Int16 PCM 16 kHz)
       if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');   // key: string -> Blob
+      if (!db.objectStoreNames.contains('voices')) db.createObjectStore('voices', { keyPath: 'id' }); // saved voice prints
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -38,6 +39,10 @@ export const db = {
   },
   async getMeeting(id) { return wrap((await store('meetings')).get(id)); },
   async putMeeting(m) { return wrap((await store('meetings', 'readwrite')).put(m)); },
+
+  async listVoices() { return (await wrap((await store('voices')).getAll())).sort((a, b) => (b.me ? 1 : 0) - (a.me ? 1 : 0) || a.name.localeCompare(b.name)); },
+  async putVoice(v) { return wrap((await store('voices', 'readwrite')).put(v)); },
+  async deleteVoice(id) { return wrap((await store('voices', 'readwrite')).delete(id)); },
 
   async putChunk(meetingId, idx, int16) {
     const buf = int16.buffer.slice(int16.byteOffset, int16.byteOffset + int16.byteLength);

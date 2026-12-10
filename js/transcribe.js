@@ -12,7 +12,10 @@ function getWorker() {
     if (!w) return;
     if (e.data.type === 'done') { waits.delete(e.data.id); w.resolve(e.data); }
     else if (e.data.type === 'error') { waits.delete(e.data.id); w.reject(new Error(e.data.message)); }
-    else w.onEvent(e.data);
+    else {
+      if (e.data.type === 'stage') { try { e.data.stage ? localStorage.setItem('crumb', JSON.stringify({ stage: e.data.stage, model: w.model || 'voice model', threads: e.data.threads || 1, gpu: !!e.data.gpu || e.data.stage.includes('graphics'), voice: /voice/.test(e.data.stage) })) : localStorage.removeItem('crumb'); } catch {} }
+      w.onEvent(e.data);
+    }
   };
   worker.onerror = (e) => {
     for (const w of waits.values()) w.reject(new Error(e.message || 'Worker crashed'));
@@ -24,7 +27,7 @@ function getWorker() {
 export function call(msg, onEvent = () => {}, transfer = []) {
   const id = ++seq;
   return new Promise((resolve, reject) => {
-    waits.set(id, { resolve, reject, onEvent });
+    waits.set(id, { resolve, reject, onEvent, model: msg.model });
     getWorker().postMessage({ id, ...msg }, transfer);
   });
 }
@@ -66,7 +69,6 @@ export async function transcribeMeeting(m, settings, onStatus, shouldStop = () =
         if (ev.type === 'download') onStatus({ phase: 'download', pct: ev.loaded / ev.total });
         if (ev.type === 'device') m.asrDevice = ev.device;
         if (ev.type === 'stage' && ev.threads) m.asrThreads = ev.threads;
-        if (ev.type === 'stage') { try { ev.stage ? localStorage.setItem('crumb', JSON.stringify({ stage: ev.stage, model: settings.model, threads: ev.threads || 1, gpu: settings.gpu !== false && ev.stage.includes('graphics') || m.asrDevice === 'webgpu' })) : localStorage.removeItem('crumb'); } catch {} }
       },
       [send.buffer],
     );
