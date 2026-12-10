@@ -18,8 +18,10 @@ const UP = 'https://www.googleapis.com/upload/drive/v3/files';
 const DB_NAME = 'meeting-assistant';
 const enc = new TextEncoder();
 
-const cfg = Object.assign({ on: false, audio: false, clientId: '', token: '', exp: 0, last: 0, signedInOnce: false }, JSON.parse(localStorage.getItem('sync') || '{}'));
+const cfg = Object.assign({ on: false, audio: true, clientId: '', token: '', exp: 0, last: 0, signedInOnce: false }, JSON.parse(localStorage.getItem('sync') || '{}'));
 const saveCfg = () => localStorage.setItem('sync', JSON.stringify(cfg));
+// 2026-12-10: audio now syncs by default (Francesco's choice). Switch it on once for devices set up before that.
+if (!cfg.audioDefault2) { cfg.audio = true; cfg.audioDefault2 = true; saveCfg(); }
 const getDeleted = () => { try { return JSON.parse(localStorage.getItem('syncDeleted') || '{"m":{},"v":{}}'); } catch { return { m: {}, v: {} }; } };
 const setDeleted = (d) => localStorage.setItem('syncDeleted', JSON.stringify(d));
 
