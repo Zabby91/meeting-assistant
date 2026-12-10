@@ -314,7 +314,7 @@ async function renderAllTasks() {
   const nMeet = new Set(all.filter((x) => !x.t.done).map((x) => x.m.id)).size;
   const has = (t) => t.t !== null && t.t !== undefined;
   const dshort = (m) => new Date(m.createdAt).toLocaleDateString([], { day: 'numeric', month: 'short' });
-  const row = ({ m, t }, show = {}) => `<div class="atrow ${t.done ? 'done' : ''}"><input type="checkbox" data-act="toggleall" data-mid="${m.id}" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
+  const row = ({ m, t }, show = {}) => `<div class="task atrow ${t.done ? 'done' : ''}"><input type="checkbox" data-act="toggleall" data-mid="${m.id}" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
     <div class="grow"><div class="tx">${esc(t.text)}</div><div class="atchips">
       ${show.meeting !== false ? `<button class="atc" data-act="opentasks" data-id="${m.id}">${esc(m.title.length > 26 ? m.title.slice(0, 25) + '…' : m.title)}</button>` : ''}
       ${t.slide && show.slide !== false ? `<span class="atc blue">Slide ${t.slide}</span>` : ''}
@@ -856,7 +856,7 @@ const actions = {
   async toggleall(el) {
     const m = await db.getMeeting(el.dataset.mid), t = m && m.tasks.find((x) => x.id == el.dataset.id); if (!t) return;
     t.done = el.checked; await db.putMeeting(m);
-    el.closest('.task').classList.toggle('done', t.done);
+    el.closest('.task')?.classList.toggle('done', t.done); if (!S.showDone && t.done) setTimeout(() => S.view === 'alltasks' && render(), 700);
   },
   async jumpin(el) { await actions.open(el, el.dataset.mid); S.tab = 'tasks'; render(); await jump(+el.dataset.t); },
   tab(el) { S.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
