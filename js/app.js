@@ -149,7 +149,7 @@ async function renderHome() {
       <button class="stat" data-act="alltasks"><big>${open}</big><span>open task${open === 1 ? '' : 's'} ›</span></button>
       <button class="stat teal" data-act="allmeetings"><big>${S.list.length}</big><span>meeting${S.list.length === 1 ? '' : 's'}${usage ? ' · ' + usage : ''} ›</span></button>
     </div>
-    ${S.list.length ? '<div class="sechead">Recent</div><p class="small dim" style="margin:-4px 0 6px;font-weight:400">Swipe a meeting to the right to delete it.</p>' : ''}
+    ${S.list.length ? '<div class="sechead">Recent</div><p class="small dim" style="margin:-4px 0 6px;font-weight:400">Swipe a meeting to the left to delete it.</p>' : ''}
     ${S.list.slice(0, 5).map(meetingRow).join('') || '<p class="dim center" style="margin-top:28px">No meetings yet. Tap Start a meeting.</p>'}
     ${S.list.length > 5 ? `<button class="wide" data-act="allmeetings">See all ${S.list.length} meetings</button>` : ''}
     <details class="settings" id="voices" ${S.voicesOpen ? 'open' : ''}><summary>Voices${voices.length ? ` (${voices.length})` : ''}</summary>
@@ -774,7 +774,7 @@ document.addEventListener('click', (e) => {
   if (el.tagName !== 'INPUT') e.preventDefault();
   Promise.resolve(fn(el)).catch((err) => { console.error(err); toast('Error: ' + err.message, 4000); });
 });
-// Swipe a meeting row to the right to delete it (home and All meetings).
+// Swipe a meeting row to the left to delete it (home and All meetings).
 const swipe = { el: null, x: 0, y: 0, dx: 0, on: false, justSwiped: 0 };
 document.addEventListener('touchstart', (e) => {
   const el = e.target.closest('.meeting'); if (!el || e.touches.length !== 1) return;
@@ -783,10 +783,10 @@ document.addEventListener('touchstart', (e) => {
 document.addEventListener('touchmove', (e) => {
   if (!swipe.el) return;
   const dx = e.touches[0].clientX - swipe.x, dy = e.touches[0].clientY - swipe.y;
-  if (!swipe.on) { if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { swipe.el = null; return; } if (dx > 14 && dx > Math.abs(dy) * 1.5) swipe.on = true; else return; }
-  swipe.dx = Math.max(0, dx);
+  if (!swipe.on) { if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { swipe.el = null; return; } if (dx < -14 && -dx > Math.abs(dy) * 1.5) swipe.on = true; else return; }
+  swipe.dx = Math.max(0, -dx); // distance swiped to the left
   swipe.el.style.transition = 'none';
-  swipe.el.style.transform = `translateX(${swipe.dx}px)`;
+  swipe.el.style.transform = `translateX(${-swipe.dx}px)`;
   swipe.el.classList.toggle('swipe-del', swipe.dx > 110);
 }, { passive: true });
 const swipeEnd = async () => {
@@ -796,7 +796,7 @@ const swipeEnd = async () => {
   if (swipe.dx <= 110) return reset();
   const m = await db.getMeeting(el.dataset.id);
   if (!m || (S.job && S.job.id === m.id) || !confirm(`Delete "${m.title}", its recording and its tasks? This cannot be undone.`)) return reset();
-  el.style.transition = 'transform .2s, opacity .2s'; el.style.transform = 'translateX(110%)'; el.style.opacity = '0';
+  el.style.transition = 'transform .2s, opacity .2s'; el.style.transform = 'translateX(-110%)'; el.style.opacity = '0';
   await db.deleteMeeting(m.id);
   setTimeout(render, 200);
 };

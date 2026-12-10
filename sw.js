@@ -1,5 +1,5 @@
 // Offline support: app files are network-first (so updates arrive), libraries and CDN files cache-first.
-const V = 'ma-v13';
+const V = 'ma-v14';
 // Multi-core mode: serve the app with cross-origin isolation headers so WebAssembly threads are allowed.
 const COI = new URL(location.href).searchParams.get('coi') === '1';
 function iso(r) {
