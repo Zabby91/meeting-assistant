@@ -9,6 +9,7 @@ import { detectSpeakers } from './speakers.js';
 import { reviewClips, clipPcm, applyReview, identifySpeakers, rememberSpeaker, enrollSample, MATCH } from './voices.js';
 import { getSlides, hasDeck, importPdf, importPptx, linkSlides } from './slides.js';
 import { buildPrompt, buildTaskPrompt, parseReply, fmtTime, groupTasks, tasksAsText } from './tasks.js';
+import { fx } from './fx.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -467,7 +468,7 @@ function tabTasks() {
 function tick() {
   if (!S.rec || S.tab !== 'record') return;
   const t = $('#timer'), mt = $('#meter'), w = $('#recwarn');
-  if (t) t.textContent = fmtTime(S.rec.seconds);
+  if (t) fx.timer(t, fmtTime(S.rec.seconds));
   if (mt) mt.style.width = Math.min(100, S.rec.level * 160) + '%';
   if (w) {
     const msg = S.rec.interrupted ? '<div class="warn">Recording is paused by iOS (call, lock or app switch). Tap anywhere to resume.</div>' : '';
@@ -491,6 +492,7 @@ async function stopRec() {
   closeCamera();
   await S.rec.stop(); S.rec = null;
   S.m.status = 'recorded'; await save();
+  fx.saved(S.m.title);
   clearInterval(S.tickT);
   render(); ensureAudio(true);
   if (S.m.samples > SR) processMeeting();
@@ -589,7 +591,9 @@ async function processMeeting() {
     if (ok) {
       upd({ phase: 'speakers', pct: 0 });
       await detectSpeakers(m, { count: m.speakerCount || 0, neural: settings.neural }, upd);
-      await recognise(m, upd);
+      if (await recognise(m, upd)) {
+        try { const vs = (await db.listVoices()).filter((v) => !v.me).map((v) => v.name); fx.hello([...new Set(Object.values(m.speakers || {}))].filter((n) => vs.includes(n))); } catch {}
+      }
       upd({ phase: 'link', pct: 1 });
       linkSlides(m);
       m.status = 'ready';
@@ -975,11 +979,14 @@ const swipeEnd = async () => {
   if (swipe.dx <= 110) return reset();
   const m = await db.getMeeting(el.dataset.id);
   if (!m || (S.job && S.job.id === m.id) || !confirm(`Delete "${m.title}", its recording and its tasks? This cannot be undone.`)) return reset();
+  fx.poof(el);
   el.style.transition = 'transform .2s, opacity .2s'; el.style.transform = 'translateX(-110%)'; el.style.opacity = '0';
   await db.deleteMeeting(m.id);
-  setTimeout(render, 200);
+  setTimeout(render, 450);
 };
 document.addEventListener('touchend', swipeEnd);
+addEventListener('fx-refresh', () => { if (S.view === 'home') render(); });
+fx.level(() => S.rec?.level || 0);
 document.addEventListener('touchcancel', () => { if (swipe.el) { swipe.el.style.transform = ''; swipe.el.classList.remove('swipe-del'); swipe.el = null; } });
 
 document.addEventListener('input', (e) => { if (e.target.id === 'mfilter') { S.mfilter = e.target.value; const l = $('#mlist'); if (l) l.innerHTML = allMeetingsRows(); } });
