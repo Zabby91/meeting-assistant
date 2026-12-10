@@ -882,7 +882,25 @@ const actions = {
   rec: startRec, stop: stopRec,
   snap: openCamera,
   'slide+'() { stepSlide(1); }, 'slide-'() { stepSlide(-1); },
-  deck() { $('#file-deck').click(); },
+  deck() {
+    sheet(`<h2>Add the deck</h2>
+      <button class="primary wide" data-act="deckfile">Choose a file (PDF or PowerPoint)</button>
+      <button class="wide" data-act="deckpaste">Paste a deck I copied</button>
+      <p class="small dim">To paste: in Messages, long-press the presentation and tap Copy, then come back here.</p>
+      <button class="ghost wide" data-act="closesheet">Cancel</button>`);
+  },
+  deckfile() { closeSheet(); $('#file-deck').click(); },
+  // First ask the browser for the clipboard directly; if it will not hand over a file, show a box to paste into.
+  async deckpaste() {
+    let files = [];
+    try {
+      for (const it of await navigator.clipboard.read()) for (const t of it.types) {
+        if (/pdf|presentationml|^image\//.test(t)) { const b = await it.getType(t); files.push(new File([b], /pdf/.test(t) ? 'Pasted deck.pdf' : /presentationml/.test(t) ? 'Pasted deck.pptx' : 'pasted.png', { type: t })); break; }
+      }
+    } catch {}
+    if (files.length && (await usePasted(files))) return;
+    pasteZone();
+  },
   audiofile() { S.appendFile = false; $('#file-audio').click(); },
   addmore() {
     const m = S.m;
@@ -1183,19 +1201,55 @@ document.addEventListener('change', (e) => {
   if (k === 'coi') registerSW(true);
 });
 
-$('#file-deck').onchange = async (e) => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  const m = S.m;
+$('#file-deck').onchange = async (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importDeckFile(f); };
+// What kind of deck file is this? Pasted files can arrive without a proper name, so also look at the first bytes.
+async function deckKind(f) {
+  if (/\.pptx$/i.test(f.name || '') || /presentationml/.test(f.type)) return 'pptx';
+  if (/\.pdf$/i.test(f.name || '') || f.type === 'application/pdf') return 'pdf';
+  try { const b = new Uint8Array(await f.slice(0, 4).arrayBuffer()); if (b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46) return 'pdf'; if (b[0] === 0x50 && b[1] === 0x4b && !/\.(docx|xlsx|zip|key|pages|numbers)$/i.test(f.name || '')) return 'pptx'; } catch {}
+  return null;
+}
+// A deck (or slide pictures) that was copied elsewhere, for example from a message. Returns true if something was used.
+async function usePasted(files) {
+  const m = S.m, list = [...files];
+  for (const f of list) if (await deckKind(f)) { closeSheet(); await importDeckFile(f.name ? f : new File([f], 'Pasted deck', { type: f.type })); return true; }
+  const imgs = list.filter((f) => /^image\//.test(f.type));
+  if (imgs.length) {
+    closeSheet();
+    const named = imgs.map((f, i) => (f.name ? f : new File([f], `pasted-${i + 1}.png`, { type: f.type })));
+    if (!m.samples) await prePhotos(m, named); else { toast('That is a picture, not a deck. Use Add slide photos or screenshots.', 4500); }
+    return true;
+  }
+  return false;
+}
+function pasteZone(note) {
+  sheet(`<h2>Paste the deck</h2>
+    <p class="small dim">${note || ''}Long-press inside the box below, then tap <b>Paste</b>.</p>
+    <div id="pastezone" contenteditable="true" style="min-height:110px;border:2px dashed currentColor;border-radius:16px;padding:14px;opacity:.75;-webkit-user-select:text;user-select:text"></div>
+    <p class="small dim">If nothing happens, the app the deck came from did not copy the file itself. In that case open the deck in Messages, tap Share, choose Save to Files, then use Choose a file here.</p>
+    <button class="wide" data-act="deckfile">Choose a file instead</button>
+    <button class="ghost wide" data-act="closesheet">Cancel</button>`);
+  const z = $('#pastezone');
+  z.addEventListener('paste', async (e) => {
+    e.preventDefault();
+    const dt = e.clipboardData, files = [...(dt?.files || [])];
+    for (const it of dt?.items || []) if (it.kind === 'file' && !files.length) { const f = it.getAsFile(); if (f) files.push(f); }
+    if (!(await usePasted(files))) { z.textContent = ''; toast(files.length ? 'That file is not a PDF or PowerPoint' : 'The clipboard holds no file, only text or a link', 4500); }
+  });
+  z.addEventListener('beforeinput', (e) => { if (e.inputType !== 'insertFromPaste') e.preventDefault(); });
+}
+async function importDeckFile(f) {
+  const m = S.m, kind = await deckKind(f);
   try {
-    if (/\.pptx$/i.test(f.name) || /presentationml/.test(f.type)) { toast('Reading PowerPoint…', 60000); await importPptx(m, f); }
-    else if (/\.pdf$/i.test(f.name) || f.type === 'application/pdf') { await importPdf(m, f, (p) => toast(`Importing slides… ${Math.round(p * 100)}%`, 60000)); }
+    if (kind === 'pptx') { toast('Reading PowerPoint…', 60000); await importPptx(m, f); }
+    else if (kind === 'pdf') { await importPdf(m, f, (p) => toast(`Importing slides… ${Math.round(p * 100)}%`, 60000)); }
     else return toast('Please choose a PDF or PPTX file');
     if ((m.segments || []).length) linkSlides(m);
     await db.putMeeting(m);
     toast(`${m.slides.length} slides imported`);
   } catch (err) { console.error(err); toast('Could not read that file: ' + err.message, 5000); }
   if (S.m === m) render();
-};
+}
 // A second (third…) audio file for the same meeting, added after what is already there.
 async function appendFile(m, f) {
   if (S.job) return toast('Wait for processing to finish first');
