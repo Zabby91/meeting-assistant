@@ -164,19 +164,16 @@ export function buildTaskPrompt(m, task) {
   return L.join('\n');
 }
 
-// One prompt asking Claude to carry out several chosen tasks from the same meeting.
-export function buildTasksPrompt(m, tasks) {
-  if (tasks.length === 1) return buildTaskPrompt(m, tasks[0]);
+// Prompts asking Claude to carry out several chosen tasks, from one meeting or from several.
+function meetingSection(m, tasks, first) {
   const slides = getSlides(m);
   const name = (i) => (m.speakers && m.speakers[i]) || 'Speaker ' + (i + 1);
   const L = [];
-  L.push(`I need your help carrying out ${tasks.length} action items from a meeting. Everything you need to know about them is below.`);
-  L.push('', '## Context');
   L.push(`Meeting: ${m.title || 'Untitled'} (${new Date(m.createdAt).toLocaleDateString([], { dateStyle: 'medium' })})`);
   if (m.about) L.push(`What it was about: ${m.about}`);
-  L.push('', '## The tasks');
+  L.push('', 'Tasks:');
   tasks.forEach((t, i) => {
-    L.push(`${i + 1}. ${t.text}`);
+    L.push(`${first + i}. ${t.text}`);
     if (t.owner) L.push(`   Owner: ${t.owner}`);
     if (t.by) L.push(`   Requested by: ${t.by}`);
     if (t.quote) L.push(`   What was said: "${t.quote}"`);
@@ -186,7 +183,7 @@ export function buildTasksPrompt(m, tasks) {
   const nums = [...new Set(tasks.filter((t) => t.slide).map((t) => t.slide))].sort((a, b) => a - b);
   const withText = nums.map((n) => slides.find((x) => x.n === n)).filter((s) => s && s.text);
   if (withText.length) {
-    L.push('', '## Current text on the slides concerned');
+    L.push('', 'Current text on the slides concerned:');
     for (const s of withText) L.push(`Slide ${s.n}:`, ...s.text.split('\n').filter(Boolean).map((x) => '> ' + x));
   }
   if (nums.length > withText.length) L.push('', 'I do not have the text of every slide here. If I attached photos or the deck, use them; if not and you need a slide, ask me for it.');
@@ -194,9 +191,21 @@ export function buildTasksPrompt(m, tasks) {
   const wins = tasks.filter((t) => t.t !== null && t.t !== undefined).map((t) => [t.t - 45, t.t + 75]).sort((a, b) => a[0] - b[0]);
   const merged = []; for (const w of wins) { const l = merged[merged.length - 1]; if (l && w[0] <= l[1]) l[1] = Math.max(l[1], w[1]); else merged.push([...w]); }
   if (merged.length && (m.segments || []).length) {
-    L.push('', '## What was said around those moments', '(automatic transcript, so expect some mis-heard words)');
+    L.push('', 'What was said around those moments (automatic transcript, so expect some mis-heard words):');
     merged.forEach((w, i) => { if (i) L.push('[…]'); for (const x of m.segments) if (x.end >= w[0] && x.start <= w[1]) L.push(`[${fmtTime(x.start)}] ${name(x.spk)}: ${x.text}`); });
   }
+  return L;
+}
+
+// groups: [{ m, tasks }]
+export function buildTasksPrompt(groups) {
+  groups = groups.filter((g) => g.tasks.length);
+  const total = groups.reduce((n, g) => n + g.tasks.length, 0);
+  if (total === 1) return buildTaskPrompt(groups[0].m, groups[0].tasks[0]);
+  const L = [];
+  L.push(`I need your help carrying out ${total} action items from ${groups.length > 1 ? groups.length + ' meetings' : 'a meeting'}. Everything you need to know about them is below.`);
+  let n = 1;
+  groups.forEach((g, i) => { L.push('', groups.length > 1 ? `## Meeting ${i + 1}` : '## Context and tasks', ...meetingSection(g.m, g.tasks, n)); n += g.tasks.length; });
   L.push('', '## How I want you to work');
   L.push('1. First, tell me briefly, task by task, what you understand each one to be and what the finished result should look like. Say if some tasks belong together or depend on each other, and propose the order to do them in.');
   L.push('2. Then ask me questions before doing any of the work. You can and should ask whenever something is unclear, ambiguous or missing, using what you know about this kind of task and the context above: for example the exact wording or numbers wanted, the audience, the source data, the format, the deadline, or a file you need me to attach. Group the questions by task number, keep them specific, and only ask what you really need.');

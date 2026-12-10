@@ -527,6 +527,7 @@ async function renderAllTasks() {
       ${viewSwitch(v)}
     </div>
     ${body || `<p class="dim center" style="margin-top:40px">${done ? 'Everything is done.' : 'No tasks yet. They appear here once a meeting has a to-do list.'}</p>`}
+    ${open ? `<button class="primary wide" data-act="multiprompt">Ask Claude to do several tasks</button>` : ''}
     ${done ? `<button class="wide" data-act="showdone">${S.showDone ? 'Hide done tasks' : `Show ${done} done task${done === 1 ? '' : 's'}`}</button>` : ''}</div>`;
   hydrate();
 }
@@ -1487,24 +1488,29 @@ const actions = {
   },
   async toggle(el) { const t = S.m.tasks.find((x) => x.id == el.dataset.id); t.done = el.checked; await save(); el.closest('.task').classList.toggle('done', t.done); },
   // Pick several tasks and copy one prompt that asks Claude to handle them together.
-  multiprompt() {
-    const m = S.m, ts = [...(m.tasks || [])].filter((t) => !t.done).sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9));
-    if (!ts.length) return toast('No open tasks to send');
+  // from a meeting: its open tasks. From Open tasks: the open tasks of every meeting, grouped by meeting.
+  async multiprompt() {
+    const all = S.view === 'alltasks';
+    const ms = all ? (await db.listMeetings()).filter((m) => (m.tasks || []).some((t) => !t.done)) : [S.m];
+    const rows = (m) => [...(m.tasks || [])].filter((t) => !t.done).sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9));
+    if (!ms.some((m) => rows(m).length)) return toast('No open tasks to send');
+    S.mpMeetings = ms;
     sheet(`<h2>Which tasks should Claude do?</h2>
       <p class="small dim">Tick the tasks, then copy one prompt for all of them. Claude will first say what it understood and ask you questions.</p>
       <div class="row" style="gap:8px;margin:8px 0"><button data-act="mpall" data-v="1">Select all</button><button data-act="mpall" data-v="">Clear</button></div>
-      <div id="mplist">${ts.map((t) => `<label class="task" style="display:flex;gap:10px;align-items:flex-start;padding:8px 0"><input type="checkbox" class="mpick" value="${t.id}"><span class="grow">${esc(t.text)}<span class="small dim">${t.slide ? ` · Slide ${t.slide}` : ''}${t.owner ? ` · For ${esc(t.owner)}` : ''}</span></span></label>`).join('')}</div>
+      <div id="mplist">${ms.map((m) => `${all ? `<p class="small" style="margin:14px 0 2px"><b>${esc(m.title)}</b></p>` : ''}${rows(m).map((t) => `<label class="task" style="display:flex;gap:10px;align-items:flex-start;padding:8px 0"><input type="checkbox" class="mpick" value="${t.id}" data-mid="${m.id}"><span class="grow">${esc(t.text)}<span class="small dim">${t.slide ? ` · Slide ${t.slide}` : ''}${t.owner ? ` · For ${esc(t.owner)}` : ''}</span></span></label>`).join('')}`).join('')}</div>
       <button class="primary wide" data-act="multiprompt2" id="mpgo">Copy prompt</button>
       <button class="ghost wide" data-act="closesheet">Cancel</button>`);
   },
   mpall(el) { document.querySelectorAll('#mplist .mpick').forEach((c) => (c.checked = !!el.dataset.v)); },
   async multiprompt2() {
-    const ids = [...document.querySelectorAll('#mplist .mpick:checked')].map((c) => c.value);
-    if (!ids.length) return toast('Tick at least one task');
-    const m = S.m, ts = (m.tasks || []).filter((t) => ids.includes(String(t.id))).sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9));
-    await copy(buildTasksPrompt(m, ts));
-    const pics = ts.some((t) => { const s = t.slide ? getSlides(m).find((x) => x.n === t.slide) : null; return s && s.img; });
-    sheet(`<h2>Prompt for ${ts.length} task${ts.length > 1 ? 's' : ''} copied</h2><p class="small dim">Open a new chat in Claude and paste. Claude will first say what it understood and ask you questions before doing the work.${pics ? ' Tip: attach the deck or photos of the slides so Claude can see them.' : ''}</p>
+    const picks = [...document.querySelectorAll('#mplist .mpick:checked')].map((c) => c.dataset.mid + '|' + c.value);
+    if (!picks.length) return toast('Tick at least one task');
+    const groups = (S.mpMeetings || []).map((m) => ({ m, tasks: (m.tasks || []).filter((t) => picks.includes(m.id + '|' + t.id)).sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9)) })).filter((g) => g.tasks.length);
+    const n = groups.reduce((k, g) => k + g.tasks.length, 0);
+    await copy(buildTasksPrompt(groups));
+    const pics = groups.some((g) => g.tasks.some((t) => { const s = t.slide ? getSlides(g.m).find((x) => x.n === t.slide) : null; return s && s.img; }));
+    sheet(`<h2>Prompt for ${n} task${n > 1 ? 's' : ''} copied</h2><p class="small dim">Open a new chat in Claude and paste. Claude will first say what it understood and ask you questions before doing the work.${pics ? ' Tip: attach the deck or photos of the slides so Claude can see them.' : ''}</p>
       <a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="primary wide">Open Claude</button></a>
       <button class="wide" data-act="closesheet">Done</button>`);
   },
