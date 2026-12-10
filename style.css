@@ -312,3 +312,36 @@ button.link { background: none; color: var(--acc); font-weight: 600; font-size: 
 .tlact { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .tlchip { padding: 5px 10px; border-radius: 10px; background: var(--acc-soft); color: var(--acc); font-size: 12px; font-weight: 600; }
 .tlchip.ask { background: var(--ink); color: #fff; }
+
+/* Open tasks across meetings (option 2: blue header with view switcher) */
+.page.alltasks { padding-top: 0; }
+.athero { background: var(--acc); color: #fff; margin: 0 -20px 6px; padding: calc(8px + env(safe-area-inset-top)) 20px 20px; border-radius: 0 0 32px 32px; box-shadow: 0 18px 30px rgba(31,85,214,.25); }
+.athero .iconbtn { color: #fff; margin-left: -10px; }
+.atcount { display: flex; align-items: flex-end; gap: 12px; margin-top: 2px; }
+.atcount big { font-size: 56px; font-weight: 700; line-height: 1; }
+.atcount span { font-size: 20px; font-weight: 300; line-height: 1.2; padding-bottom: 6px; }
+.atcount small { display: block; font-size: 13px; color: #D5E0FA; font-weight: 500; }
+.atviews { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 18px; }
+.atviews button { display: flex; align-items: center; justify-content: center; gap: 4px; padding: 8px 2px; border-radius: 14px; border: 1px solid rgba(255,255,255,.4); background: transparent; color: #fff; font-size: 12px; font-weight: 600; }
+.atviews button svg.i { width: 15px; height: 15px; }
+.atviews button.on { background: #fff; color: var(--acc); border-color: #fff; }
+.atgroup { margin-top: 16px; }
+.athead { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.athead b { display: block; font-size: 15px; font-weight: 700; }
+.athead .grow > span { display: block; font-size: 12px; color: var(--dim); }
+.athead .n { font-size: 12px; color: var(--dim); font-weight: 600; white-space: nowrap; }
+.athead .av { width: 30px; height: 30px; font-size: 11px; flex: none; } .athead .av.meav { background: var(--acc); color: #fff; }
+.atlink { background: none; padding: 0; font: inherit; color: inherit; text-align: left; }
+.atthumb { width: 56px; height: 36px; border-radius: 7px; object-fit: cover; background: var(--panel); border: 1px solid var(--line); flex: none; }
+.atthumb.ph { display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; color: var(--acc); }
+.atrow { display: flex; gap: 12px; align-items: flex-start; padding: 11px 0; border-top: 1px solid var(--line); flex: 1; min-width: 0; }
+.atrow .tx { font-size: 14px; font-weight: 600; }
+.atrow.done .tx { text-decoration: line-through; color: var(--faint); font-weight: 500; }
+.atrow input[type=checkbox] { appearance: none; -webkit-appearance: none; width: 22px; height: 22px; margin: 0; border-radius: 50%; border: 2px solid #C5CBD6; background: #fff; flex: none; display: grid; place-content: center; }
+.atrow input[type=checkbox]:checked { background: var(--acc); border-color: var(--acc); }
+.atrow input[type=checkbox]:checked::after { content: ''; width: 9px; height: 5px; border: 2.5px solid #fff; border-top: 0; border-right: 0; transform: translateY(-1px) rotate(-45deg); }
+.atchips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.atc { padding: 3px 8px; border-radius: 8px; background: var(--panel); color: var(--dim); font-size: 11px; font-weight: 600; }
+.atc.blue { background: var(--acc-soft); color: var(--acc); } .atc.ink { background: var(--ink); color: #fff; }
+.attime { display: flex; gap: 10px; }
+.attime > button { width: 46px; flex: none; background: none; padding: 12px 0 0; font-size: 12px; font-weight: 700; color: var(--acc); text-align: left; font-variant-numeric: tabular-nums; align-self: flex-start; }

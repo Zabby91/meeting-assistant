@@ -170,6 +170,10 @@ const ICON = {
   cal: '<svg class="i" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>',
   doc: '<svg class="i" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/></svg>',
   people: '<svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5"/></svg>',
+  slide: '<svg class="i" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/></svg>',
+  clock: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg>',
+  group: '<svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="6" rx="2"/><rect x="4" y="14" width="16" height="6" rx="2"/></svg>',
+  person: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>',
   arrow: '<svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
 };
 const initials = (n) => { const w = String(n).trim().split(/\s+/); return /^Speaker$/i.test(w[0]) && w[1] ? 'S' + w[1] : (w[0][0] || '?').toUpperCase() + (w[1] ? w[1][0].toUpperCase() : ''); };
@@ -297,17 +301,67 @@ function allMeetingsRows() {
 // Open tasks from every meeting, grouped by meeting.
 async function renderAllTasks() {
   S.list = await db.listMeetings();
+  const voices = await db.listVoices().catch(() => []);
   if (S.view !== 'alltasks') return;
-  const withTasks = S.list.filter((m) => (m.tasks || []).some((t) => S.showDone || !t.done));
+  const v = S.atView || localStorage.getItem('atView') || 'meeting';
+  const meName = (voices.find((x) => x.me) || {}).name;
+  const isMe = (o) => !o || /^(me|you|io)$/i.test(o) || (meName && o.toLowerCase() === meName.toLowerCase());
+  const keep = (t) => S.showDone || !t.done;
+  const all = [];
+  for (const m of S.list) for (const t of m.tasks || []) if (keep(t)) all.push({ m, t });
   const open = S.list.reduce((n, m) => n + (m.tasks || []).filter((t) => !t.done).length, 0);
   const done = S.list.reduce((n, m) => n + (m.tasks || []).filter((t) => t.done).length, 0);
-  app.innerHTML = `<div class="page">${subHeader('Open tasks', `${open} open${done ? ` · ${done} done` : ''}`)}
-    ${withTasks.map((m) => `<div class="tgroup"><div class="thead" data-act="opentasks" data-id="${m.id}"><div><div class="k">${new Date(m.createdAt).toLocaleDateString([], { dateStyle: 'medium' })}</div><div class="n">${esc(m.title)} ›</div></div></div>
-      ${m.tasks.filter((t) => S.showDone || !t.done).sort((a, b) => (a.slide || 1e9) - (b.slide || 1e9) || (a.t ?? 1e9) - (b.t ?? 1e9)).map((t) => `<div class="task ${t.done ? 'done' : ''}"><input type="checkbox" data-act="toggleall" data-mid="${m.id}" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
-        <div class="grow"><div class="tx">${esc(t.text)}</div><div class="small dim">${[t.slide ? 'Slide ' + t.slide : '', t.owner ? 'Owner: ' + esc(t.owner) : ''].filter(Boolean).join(' · ')}</div>
-        ${t.t !== null && t.t !== undefined ? `<button class="jump" data-act="jumpin" data-mid="${m.id}" data-t="${Math.max(0, t.t - 3)}"><i>▶</i>${fmtTime(t.t)}</button>` : ''}</div></div>`).join('')}</div>`).join('')
-      || `<p class="dim center" style="margin-top:40px">${done ? 'Everything is done.' : 'No tasks yet. They appear here once a meeting has a to-do list.'}</p>`}
+  const nMeet = new Set(all.filter((x) => !x.t.done).map((x) => x.m.id)).size;
+  const has = (t) => t.t !== null && t.t !== undefined;
+  const dshort = (m) => new Date(m.createdAt).toLocaleDateString([], { day: 'numeric', month: 'short' });
+  const row = ({ m, t }, show = {}) => `<div class="atrow ${t.done ? 'done' : ''}"><input type="checkbox" data-act="toggleall" data-mid="${m.id}" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
+    <div class="grow"><div class="tx">${esc(t.text)}</div><div class="atchips">
+      ${show.meeting !== false ? `<button class="atc" data-act="opentasks" data-id="${m.id}">${esc(m.title.length > 26 ? m.title.slice(0, 25) + '…' : m.title)}</button>` : ''}
+      ${t.slide && show.slide !== false ? `<span class="atc blue">Slide ${t.slide}</span>` : ''}
+      ${has(t) && show.time !== false ? `<button class="atc ink" data-act="jumpin" data-mid="${m.id}" data-t="${Math.max(0, t.t - 3)}">▶ ${fmtTime(t.t)}</button>` : ''}
+      ${t.owner && show.owner !== false ? `<span class="atc">For ${esc(t.owner)}</span>` : ''}</div></div></div>`;
+  const ghead = (title, sub, n, extra = '') => `<div class="athead">${extra}<span class="grow"><b>${title}</b>${sub ? `<span>${sub}</span>` : ''}</span><span class="n">${n} ${S.showDone ? '' : 'open'}</span></div>`;
+  let body = '';
+  if (v === 'meeting') {
+    for (const m of S.list) { const xs = all.filter((x) => x.m === m); if (!xs.length) continue;
+      body += `<div class="atgroup">${ghead(`<button class="atlink" data-act="opentasks" data-id="${m.id}">${esc(m.title)} ›</button>`, new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }), xs.filter((x) => !x.t.done).length)}
+        ${xs.sort((p, q) => (p.t.t ?? 1e9) - (q.t.t ?? 1e9)).map((x) => row(x, { meeting: false })).join('')}</div>`; }
+  } else if (v === 'person') {
+    const groups = new Map();
+    for (const x of all) { const k = isMe(x.t.owner) ? 'You' : x.t.owner.trim(); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(x); }
+    const keys = [...groups.keys()].sort((p, q) => (p === 'You' ? -1 : q === 'You' ? 1 : groups.get(q).length - groups.get(p).length));
+    for (const k of keys) { const xs = groups.get(k);
+      body += `<div class="atgroup">${ghead(esc(k), k === 'You' ? 'Tasks for you, or with no owner' : '', xs.filter((x) => !x.t.done).length, `<span class="av c${k === 'You' ? 3 : [...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) % 6}${k === 'You' ? ' meav' : ''}">${esc(initials(k))}</span>`)}
+        ${xs.map((x) => row(x, { owner: false })).join('')}</div>`; }
+  } else if (v === 'slide') {
+    const other = [];
+    for (const m of S.list) {
+      const xs = all.filter((x) => x.m === m); if (!xs.length) continue;
+      const slides = getSlides(m);
+      const nums = [...new Set(xs.filter((x) => x.t.slide).map((x) => x.t.slide))].sort((p, q) => p - q);
+      for (const n of nums) { const sl = slides.find((x) => x.n === n); const ys = xs.filter((x) => x.t.slide === n);
+        const thumb = sl && sl.img ? `<img class="atthumb" data-blob="${sl.img}" alt="">` : `<span class="atthumb ph">${n}</span>`;
+        body += `<div class="atgroup">${ghead(`Slide ${n}${sl && sl.title && !/^slide \d+$/i.test(sl.title) ? ' · ' + esc(sl.title) : ''}`, esc(m.title) + ' · ' + dshort(m), ys.filter((x) => !x.t.done).length, thumb)}
+          ${ys.map((x) => row(x, { meeting: false, slide: false })).join('')}</div>`; }
+      other.push(...xs.filter((x) => !x.t.slide));
+    }
+    if (other.length) body += `<div class="atgroup">${ghead('Not about a slide', '', other.filter((x) => !x.t.done).length)}${other.map((x) => row(x, { slide: false })).join('')}</div>`;
+  } else {
+    for (const m of S.list) { const xs = all.filter((x) => x.m === m); if (!xs.length) continue;
+      xs.sort((p, q) => (p.t.t ?? 1e9) - (q.t.t ?? 1e9));
+      body += `<div class="atgroup">${ghead(esc(m.title), new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }), xs.filter((x) => !x.t.done).length)}
+        ${xs.map((x) => `<div class="attime"><button data-act="jumpin" data-mid="${m.id}" data-t="${has(x.t) ? Math.max(0, x.t.t - 3) : 0}" ${has(x.t) ? '' : 'disabled'}>${has(x.t) ? fmtTime(x.t.t) : '–'}</button>${row(x, { meeting: false, time: false })}</div>`).join('')}</div>`; }
+  }
+  const VIEWS = [['slide', 'Slide', ICON.slide], ['time', 'Time', ICON.clock], ['meeting', 'Meeting', ICON.group], ['person', 'Person', ICON.person]];
+  app.innerHTML = `<div class="page alltasks">
+    <div class="athero">
+      <div class="row"><button class="iconbtn" data-act="home" aria-label="Back">${ICON.back}</button></div>
+      <div class="atcount"><big>${open}</big><span>open task${open === 1 ? '' : 's'}<small>${nMeet ? `from ${nMeet} meeting${nMeet === 1 ? '' : 's'}` : ''}${done ? ` · ${done} done` : ''}</small></span></div>
+      <div class="atviews">${VIEWS.map(([k, l, ic]) => `<button class="${v === k ? 'on' : ''}" data-act="atview" data-v="${k}">${ic}${l}</button>`).join('')}</div>
+    </div>
+    ${body || `<p class="dim center" style="margin-top:40px">${done ? 'Everything is done.' : 'No tasks yet. They appear here once a meeting has a to-do list.'}</p>`}
     ${done ? `<button class="wide" data-act="showdone">${S.showDone ? 'Hide done tasks' : `Show ${done} done task${done === 1 ? '' : 's'}`}</button>` : ''}</div>`;
+  hydrate();
 }
 
 function renderMeeting() {
@@ -795,6 +849,7 @@ const actions = {
   },
   home() { if (S.rec) return; unloadAudio(); S.view = S.m && S.from ? S.from : 'home'; S.from = null; S.m = null; render(); window.scrollTo(0, 0); },
   alltasks() { S.view = 'alltasks'; render(); window.scrollTo(0, 0); },
+  atview(el) { S.atView = el.dataset.v; try { localStorage.setItem('atView', S.atView); } catch {} render(); },
   allmeetings() { S.view = 'allmeetings'; S.mfilter = ''; render(); window.scrollTo(0, 0); },
   showdone() { S.showDone = !S.showDone; render(); },
   async opentasks(el) { await actions.open(el); S.tab = 'tasks'; render(); },
