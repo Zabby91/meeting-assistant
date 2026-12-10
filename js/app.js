@@ -204,14 +204,15 @@ async function renderHome() {
     <h1>Your<br><span class="lt">Meetings</span></h1>
     ${crashNote ? `<div class="warn">${esc(crashNote)}</div>` : ''}
     ${standalone ? '' : `<div class="warn">Install for best results: tap <b>Share</b> then <b>Add to Home Screen</b>, and open the app from its icon.</div>`}
-    <div class="carousel"><button class="mcard plan" data-act="plan" aria-label="New meeting"><span class="plus">${ICON.plus}</span><span>New meeting</span></button>${cards.map((m, i) => mcard(m, i)).join('')}</div>
+    <div class="carousel"><button class="mcard plan" data-act="plan" aria-label="Prepare a future meeting"><span class="plus">${ICON.plus}</span><span>Prepare a meeting</span></button>${cards.map((m, i) => mcard(m, i)).join('')}</div>
     <div class="stats">
       <button class="stat" data-act="alltasks"><big>${open}</big><span>open task${open === 1 ? '' : 's'} ›</span></button>
       <button class="stat teal" data-act="allmeetings"><big>${S.list.length}</big><span>meeting${S.list.length === 1 ? '' : 's'}${mSize ? ' · ' + mSize : ''} ›</span></button>
     </div>
     ${S.list.length ? '<div class="sechead">Recent</div><p class="small dim" style="margin:-4px 0 6px;font-weight:400">Swipe a meeting to the left to delete it.</p>' : ''}
     ${S.list.slice(0, 5).map(meetingRow).join('') || '<p class="dim center" style="margin-top:28px">No meetings yet. Tap Start a meeting.</p>'}
-    ${S.list.length > 5 ? `<button class="wide" data-act="allmeetings">See all ${S.list.length} meetings</button>` : ''}</div>`;
+    ${S.list.length > 5 ? `<button class="wide" data-act="allmeetings">See all ${S.list.length} meetings</button>` : ''}
+    <div class="micdock"><button class="micbig" data-act="new" aria-label="Start recording">${ICON.mic}</button></div></div>`;
 }
 
 // The four-dot menu on Home: Voices and Settings live here.
@@ -358,7 +359,7 @@ function renderPrep(m) {
       </div>
       <div class="prepmore"><button class="ghost" data-act="audiofile">Use an existing audio file</button><button class="ghost" data-act="sample">Try an 11-second sample</button></div>
     </div>
-    <div class="micdock"><button class="micbig" data-act="rec" aria-label="Start recording">${ICON.mic}</button><span class="lbl">Record</span>${m.planned ? '<button class="later" data-act="home">Save for later</button>' : ''}</div>
+    <div class="micdock"><button class="micbig" data-act="rec" aria-label="Start recording">${ICON.mic}</button>${m.planned ? '<button class="later" data-act="home">Save for later</button>' : ''}</div>
   </div>`;
   hydrate();
   app.querySelectorAll('.prep textarea').forEach(grow);
