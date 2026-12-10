@@ -519,7 +519,7 @@ const actions = {
     render(); processMeeting();
   },
   process: processMeeting,
-  stopjob() { if (S.job) { S.job.stop = true; resetWorker('stopped'); toast('Paused. Tap Transcribe to continue from here.'); } },
+  stopjob() { wake.off(); if (S.job) { S.job.stop = true; resetWorker('stopped'); toast('Paused. Tap Transcribe to continue from here.'); } },
 
   jump(el) { jump(+el.dataset.t); },
   segspk(el) {
@@ -645,6 +645,8 @@ document.addEventListener('click', (e) => {
   if (S.rec?.interrupted) S.rec.ctx.resume().catch(() => {});
   const el = e.target.closest('[data-act]'); if (!el) return;
   const fn = actions[el.dataset.act]; if (!fn) return;
+  // start the keep-awake helper inside the tap for anything that leads to recording or transcribing
+  if (['rec', 'process', 'audiofile', 'sample', 'retranscribe', 'stop', 'spkcount', 'spkremember', 'voicerec'].includes(el.dataset.act)) wake.arm();
   if (el.tagName !== 'INPUT') e.preventDefault();
   Promise.resolve(fn(el)).catch((err) => { console.error(err); toast('Error: ' + err.message, 4000); });
 });

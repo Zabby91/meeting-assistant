@@ -78,21 +78,43 @@ export class Recorder {
   }
 }
 
-// Keep the screen on. iOS stops the microphone when the phone locks.
+// Keep the screen on. iOS stops the microphone, and freezes transcription, when the phone locks.
+// Two mechanisms together: the Screen Wake Lock API, and a tiny silent looping video, which also
+// holds the screen on iPhones where the wake lock is refused or silently dropped.
 export const wake = {
-  lock: null,
+  lock: null, want: false, video: null,
   supported: 'wakeLock' in navigator,
+  // Call directly inside a tap: iOS only lets media start from a user gesture.
+  arm() {
+    try {
+      if (!this.video) {
+        const v = document.createElement('video');
+        v.setAttribute('playsinline', ''); v.setAttribute('title', 'Meeting Assistant');
+        v.loop = true; v.src = 'media/awake.mp4'; v.volume = 0.001; // not "muted": a muted video does not hold the screen
+        v.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;opacity:0.01;pointer-events:none';
+        document.body.appendChild(v);
+        this.video = v;
+      }
+      const p = this.video.play(); if (p) p.catch(() => {});
+    } catch {}
+  },
   async on() {
+    this.want = true;
+    if (this.video && this.video.paused) { const p = this.video.play(); if (p) p.catch(() => {}); }
     if (!this.supported) return false;
     try {
       if (this.lock && !this.lock.released) return true;
       this.lock = await navigator.wakeLock.request('screen');
+      // the system can drop the lock at any time: take it back while we still need it
+      this.lock.addEventListener('release', () => { if (this.want && document.visibilityState === 'visible') setTimeout(() => this.on(), 500); });
       return true;
     } catch { return false; }
   },
-  async off() { try { await this.lock?.release(); } catch {} this.lock = null; },
-  get active() { return !!(this.lock && !this.lock.released); },
+  async off() { this.want = false; try { this.video?.pause(); } catch {} try { await this.lock?.release(); } catch {} this.lock = null; },
+  get active() { return !!(this.lock && !this.lock.released) || !!(this.video && !this.video.paused); },
 };
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && wake.want) wake.on(); });
+setInterval(() => { if (wake.want && document.visibilityState === 'visible') wake.on(); }, 20000);
 
 // Record a short voice sample straight into memory (16 kHz mono).
 export async function captureSnippet(seconds, onTick = () => {}) {
