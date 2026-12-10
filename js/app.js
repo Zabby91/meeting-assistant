@@ -12,8 +12,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const app = $('#app');
 
 const MODELS = [
-  ['onnx-community/whisper-tiny', 'Fast (tiny, ~40 MB)'],
-  ['onnx-community/whisper-base', 'Balanced (base, ~80 MB)'],
+  ['onnx-community/whisper-tiny', 'Fast (tiny, ~65 MB)'],
+  ['onnx-community/whisper-base', 'Balanced (base, ~130 MB)'],
   ['onnx-community/whisper-small', 'Accurate (small, ~250 MB, slow)'],
 ];
 const LANGS = [['auto', 'Auto-detect'], ['english', 'English'], ['italian', 'Italiano'], ['french', 'Français'], ['german', 'Deutsch'], ['spanish', 'Español']];

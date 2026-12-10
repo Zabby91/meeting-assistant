@@ -39,6 +39,9 @@ export function resetWorker(reason = 'stopped') {
   waits.clear();
 }
 
+// English-only meetings use Whisper's English-only variants, which are clearly more accurate at the same size.
+export const asrModel = (st) => (st.language === 'english' && !st.model.endsWith('.en') ? st.model + '.en' : st.model);
+
 const WINDOW_S = 30; // one Whisper pass per window: frequent progress, and no overlap to compute twice
 
 // Find a quiet spot near the end of the window so we do not cut words in half.
@@ -130,7 +133,7 @@ export async function transcribeMeeting(m, settings, onStatus, shouldStop = () =
       const limit = Math.max(120, sp.speech * 5) * 1000;
       try {
         const res = await call(
-          { cmd: 'transcribe', audio: send, model: settings.model, language: settings.language, preferGpu: settings.gpu !== false },
+          { cmd: 'transcribe', audio: send, model: asrModel(settings), language: settings.language, preferGpu: settings.gpu !== false },
           (ev) => {
             if (ev.type === 'download') onStatus({ phase: 'download', pct: ev.loaded / ev.total });
             if (ev.type === 'device') m.asrDevice = ev.device;

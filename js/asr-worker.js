@@ -37,7 +37,8 @@ async function loadAsr(id, model, preferGpu) {
     } catch (e) { post({ id, type: 'note', text: 'WebGPU not usable, falling back to CPU: ' + e.message }); }
   }
   post({ id, type: 'stage', stage: 'loading the speech model (compatibility mode)', threads: THREADS });
-  asr = await tryLoad('wasm', 'q8');
+  // full-precision encoder: the fully quantized one mishears noticeably more. Only the large model stays quantized, for memory.
+  asr = await tryLoad('wasm', /small/.test(model) ? 'q8' : { encoder_model: 'fp32', decoder_model_merged: 'q8' });
   asrKey = key; asrGpu = false; post({ id, type: 'device', device: 'wasm' });
   return asr;
 }

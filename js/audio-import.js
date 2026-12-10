@@ -77,19 +77,33 @@ async function parseMp4(file) {
     if (!stsd || !stsz || !stsc || !(stco || co64)) continue;
     const fmt = fourcc(dv, stsd.start + 12);
     if (fmt !== 'mp4a') throw new Error(`this file's audio format (${fmt}) is not supported yet`);
-    // AudioSpecificConfig lives in esds (decoder specific info, tag 0x05)
-    let aot = 2, freqIdx = 4, chan = 1, found = false;
-    for (let p = stsd.start + 16; p + 4 < stsd.end && !found; p++) {
+    // AudioSpecificConfig lives in esds: ES_Descriptor(03) > DecoderConfigDescriptor(04) > DecoderSpecificInfo(05)
+    let aot = 2, freqIdx = 4, chan = 1, rate = 44100, asc = null;
+    for (let p = stsd.start + 16; p + 4 < stsd.end && !asc; p++) {
       if (fourcc(dv, p) !== 'esds') continue;
-      for (let q = p + 8; q + 4 < stsd.end; q++) {
-        if (dv.getUint8(q) !== 0x05) continue;
-        let r = q + 1; while (dv.getUint8(r) & 0x80) r++; r++; // length (possibly multi-byte)
-        const a = dv.getUint8(r), b = dv.getUint8(r + 1);
-        const t = a >> 3, fi = ((a & 7) << 1) | (b >> 7), ch = (b >> 3) & 15;
-        if (t >= 1 && t <= 5 && fi < 13 && ch >= 1 && ch <= 7) { aot = t; freqIdx = fi; chan = ch; found = true; break; }
-      }
+      let q = p + 8; // skip fourcc + version/flags
+      const desc = () => { const tag = dv.getUint8(q++); let len = 0, b; do { b = dv.getUint8(q++); len = (len << 7) | (b & 0x7f); } while (b & 0x80); return { tag, len }; };
+      try {
+        let d = desc();
+        if (d.tag === 0x03) {
+          const flags = dv.getUint8(q + 2); q += 3;
+          if (flags & 0x80) q += 2;
+          if (flags & 0x40) q += 1 + dv.getUint8(q);
+          if (flags & 0x20) q += 2;
+          d = desc();
+        }
+        if (d.tag === 0x04) { q += 13; d = desc(); }
+        if (d.tag === 0x05 && d.len >= 2 && q + d.len <= stsd.end) asc = new Uint8Array(dv.buffer, dv.byteOffset + q, d.len).slice();
+      } catch {}
     }
-    if (aot > 4) aot = 2; // HE-AAC: decode the AAC-LC core
+    if (asc) {
+      // bit reader over the config
+      let bit = 0; const rd = (k) => { let v = 0; for (let i = 0; i < k; i++, bit++) v = (v << 1) | ((asc[bit >> 3] >> (7 - (bit & 7))) & 1); return v; };
+      aot = rd(5); if (aot === 31) aot = 32 + rd(6);
+      freqIdx = rd(4); rate = freqIdx === 15 ? rd(24) : FREQS[freqIdx] || 44100;
+      chan = rd(4) || 1;
+    }
+    const aotRaw = aot;
     const n = dv.getUint32(stsz.start + 8), fixed = dv.getUint32(stsz.start + 4);
     const sizes = new Uint32Array(n);
     for (let i = 0; i < n; i++) sizes[i] = fixed || dv.getUint32(stsz.start + 12 + i * 4);
@@ -103,9 +117,59 @@ async function parseMp4(file) {
       const next = e + 1 < nSc ? dv.getUint32(stsc.start + 8 + (e + 1) * 12) - 1 : nCh;
       for (let c = first; c < next && s < n; c++) { let o = chOff(c); for (let k = 0; k < per && s < n; k++) { offs[s] = o; o += sizes[s]; s++; } }
     }
-    return { sizes, offs, n: s, aot, freqIdx, chan, rate: FREQS[freqIdx] };
+    if (freqIdx === 15) { const i = FREQS.indexOf(rate); freqIdx = i >= 0 ? i : 4; }
+    return { sizes, offs, n: s, aot: aot >= 1 && aot <= 4 ? aot : 2, aotRaw, freqIdx, chan, rate, asc };
   }
   throw new Error('no audio track found in this file');
+}
+
+// Preferred path: the browser's own AAC decoder (WebCodecs), given the file's exact decoder settings.
+// Streams frame by frame, so memory stays flat however long the recording is.
+async function importMp4WebCodecs(m, file, info, onProgress) {
+  if (typeof AudioDecoder === 'undefined' || !info.asc) return false;
+  const config = { codec: 'mp4a.40.' + (info.aotRaw || 2), sampleRate: info.rate, numberOfChannels: info.chan, description: info.asc };
+  try { const sup = await AudioDecoder.isConfigSupported(config); if (!sup.supported) return false; } catch { return false; }
+  const w = new Writer(m);
+  let out = [], fail = null, got = 0;
+  let acc = 0, sum = 0, cnt = 0; // box-filter resampler state
+  const dec = new AudioDecoder({
+    error: (e) => { fail = e; },
+    output: (ad) => {
+      try {
+        const n = ad.numberOfFrames, ch = ad.numberOfChannels, ratio = ad.sampleRate / SR;
+        const a = new Float32Array(n); ad.copyTo(a, { planeIndex: 0, format: 'f32-planar' });
+        if (ch > 1) { const b = new Float32Array(n); ad.copyTo(b, { planeIndex: 1, format: 'f32-planar' }); for (let i = 0; i < n; i++) a[i] = (a[i] + b[i]) / 2; }
+        const o = new Float32Array(Math.ceil(n / ratio) + 2); let k = 0;
+        for (let i = 0; i < n; i++) { sum += a[i]; cnt++; acc += 1; if (acc >= ratio) { acc -= ratio; o[k++] = sum / cnt; sum = 0; cnt = 0; } }
+        out.push(o.subarray(0, k)); got += n;
+      } catch (e) { fail = e; } finally { ad.close(); }
+    },
+  });
+  dec.configure(config);
+  const FRS = 1024, per = 256;
+  try {
+    for (let i = 0; i < info.n; i += per) {
+      const j = Math.min(info.n, i + per);
+      let lo = Infinity, hi = 0;
+      for (let k = i; k < j; k++) { lo = Math.min(lo, info.offs[k]); hi = Math.max(hi, info.offs[k] + info.sizes[k]); }
+      const raw = new Uint8Array(await file.slice(lo, hi).arrayBuffer());
+      for (let k = i; k < j; k++) {
+        dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: Math.round((k * FRS * 1e6) / info.rate), duration: Math.round((FRS * 1e6) / info.rate), data: raw.subarray(info.offs[k] - lo, info.offs[k] - lo + info.sizes[k]) }));
+      }
+      while (dec.decodeQueueSize > 64 && !fail) await new Promise((r) => setTimeout(r, 4));
+      if (fail) throw fail;
+      const ready = out; out = [];
+      for (const o of ready) await w.push(o);
+      if ((i / per) % 8 === 0) onProgress(`Reading audio… ${Math.round((j / info.n) * 100)}%`);
+    }
+    await dec.flush();
+    if (fail) throw fail;
+    for (const o of out) await w.push(o);
+  } finally { try { dec.close(); } catch {} }
+  if (!got) throw new Error('the audio could not be decoded');
+  await w.done();
+  m.importPath = 'webcodecs';
+  return true;
 }
 
 async function importMp4(m, file, info, onProgress) {
@@ -142,6 +206,7 @@ async function importMp4(m, file, info, onProgress) {
     }
   } finally { try { ctx.close(); } catch {} }
   await w.done();
+  m.importPath = 'adts';
 }
 
 async function importWhole(m, file, onProgress) {
@@ -159,6 +224,9 @@ async function importWhole(m, file, onProgress) {
 export async function importAudioFile(m, file, onProgress = () => {}) {
   let info = null;
   try { info = await parseMp4(file); } catch (e) { if (/not supported|no audio/.test(e.message)) throw e; }
-  if (info && info.n > 0) return importMp4(m, file, info, onProgress);
+  if (info && info.n > 0) {
+    try { if (await importMp4WebCodecs(m, file, info, onProgress)) return; } catch (e) { console.warn('WebCodecs import failed, using fallback', e); }
+    return importMp4(m, file, info, onProgress);
+  }
   return importWhole(m, file, onProgress);
 }
