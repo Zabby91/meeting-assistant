@@ -409,7 +409,7 @@ function taskRow(m, t, local, show = {}) {
   const sTitle = sl && sl.title && !/^slide \d+$/i.test(sl.title) && sl.source !== 'photo' && sl.source !== 'prephoto' ? ' · ' + esc(sl.title.length > 22 ? sl.title.slice(0, 21) + '…' : sl.title) : '';
   const slideBtn = t.slide && show.slide !== false ? `<button class="atc blue" data-act="${local ? 'viewslide' : 'slidein'}" data-mid="${m.id}" data-n="${t.slide}">Slide ${t.slide}${sTitle}</button>` : '';
   return `<div class="task atrow ${t.done ? 'done' : ''}"><input type="checkbox" data-act="${local ? 'toggle' : 'toggleall'}" data-mid="${local ? '' : m.id}" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
-    <div class="grow"><div class="tx">${esc(t.text)}</div>${local && t.quote ? `<div class="atq">“${esc(t.quote)}”${t.by ? ` · ${esc(t.by)}` : ''}</div>` : ''}<div class="atchips">
+    <div class="grow"><div class="tx" role="button" data-act="taskedit" data-mid="${m.id}" data-id="${t.id}">${esc(t.text)}</div>${local && t.quote ? `<div class="atq">“${esc(t.quote)}”${t.by ? ` · ${esc(t.by)}` : ''}</div>` : ''}<div class="atchips">
       ${!local && show.meeting !== false ? `<button class="atc" data-act="opentasks" data-id="${m.id}">${esc(m.title.length > 26 ? m.title.slice(0, 25) + '…' : m.title)}</button>` : ''}
       ${slideBtn}
       ${hasT(t) && show.time !== false ? `<button class="atc ink" data-act="${local ? 'jump' : 'jumpin'}" data-mid="${m.id}" data-t="${Math.max(0, t.t - 3)}">▶ ${fmtTime(t.t)}</button>` : ''}
@@ -864,6 +864,34 @@ function restoreSpeakers(m) {
   }
   m.speakers = names; delete m.keepSpk; delete m.keepNames; delete m.spkVecs;
 }
+// The user said who would be in the meeting: that tells us how many voices to look for (them plus the user)…
+async function expectedSpeakers(m) {
+  const a = m.attendees || []; if (!a.length) return 0;
+  const me = (await db.listVoices().catch(() => [])).find((v) => v.me);
+  const meListed = me && a.some((x) => x.voiceId === me.id || x.name.toLowerCase() === me.name.toLowerCase());
+  return Math.min(6, a.length + (meListed ? 0 : 1));
+}
+// …and when every voice but one has a name and exactly one expected person is left, that voice is theirs,
+// provided that person has a saved voice (people without one are never named automatically).
+async function nameRemaining(m) {
+  const a = m.attendees || []; if (!a.length || !(m.segments || []).length) return 0;
+  const me = (await db.listVoices().catch(() => [])).find((v) => v.me);
+  const spks = [...new Set(m.segments.map((s) => s.spk))];
+  const isDefault = (k) => !m.speakers?.[k] || /^speaker \d+$/i.test(m.speakers[k]);
+  const unnamed = spks.filter(isDefault);
+  const taken = new Set(spks.filter((k) => !isDefault(k)).map((k) => m.speakers[k].toLowerCase()));
+  const vs = await db.listVoices().catch(() => []);
+  for (const x of a) if (!x.voiceId || !vs.some((v) => v.id === x.voiceId)) { const v = vs.find((y) => y.name.toLowerCase() === x.name.toLowerCase()); if (v) x.voiceId = v.id; }
+  const saved = new Set(vs.map((v) => v.id));
+  const left = a.filter((x) => x.voiceId && saved.has(x.voiceId) && !taken.has(x.name.toLowerCase()) && !(me && (x.voiceId === me.id || x.name.toLowerCase() === me.name.toLowerCase())));
+  // only safe when the user's own voice was found (or the user is not among the voices at all)
+  const meKnown = m.meSpk !== undefined && m.meSpk !== null && spks.includes(m.meSpk);
+  if (unnamed.length !== 1 || left.length !== 1 || !(meKnown || spks.length === a.length)) return 0;
+  if (a.some((x) => !x.voiceId || !saved.has(x.voiceId))) return 0; // someone without a saved voice is expected too: the voice could be theirs
+  m.speakers = m.speakers || {}; m.speakers[unnamed[0]] = left[0].name; m.speakerVoice = { ...(m.speakerVoice || {}), [unnamed[0]]: left[0].voiceId };
+  m.speakerGuess = { ...(m.speakerGuess || {}), [unnamed[0]]: true };
+  return 1;
+}
 async function processMeeting() {
   const m = S.m; if (S.job) return;
   const job = (S.job = { phase: 'download', pct: 0, stop: false, id: m.id });
@@ -877,9 +905,11 @@ async function processMeeting() {
     const ok = await transcribeMeeting(m, settings, upd, () => job.stop);
     if (ok) {
       upd({ phase: 'speakers', pct: 0 });
-      await detectSpeakers(m, { count: m.keepSpk ? 0 : m.speakerCount || 0, neural: settings.neural }, upd);
+      await detectSpeakers(m, { count: m.keepSpk ? 0 : m.speakerCount || (await expectedSpeakers(m)), neural: settings.neural }, upd);
       restoreSpeakers(m);
-      if (await recognise(m, upd)) {
+      const recognised = await recognise(m, upd);
+      await nameRemaining(m);
+      if (recognised) {
         try { const vs = (await db.listVoices()).filter((v) => !v.me).map((v) => v.name); fx.hello([...new Set(Object.values(m.speakers || {}))].filter((n) => vs.includes(n))); } catch {}
       }
       upd({ phase: 'link', pct: 1 });
@@ -919,6 +949,7 @@ async function redoSpeakers(count) {
   const n = await detectSpeakers(m, { count, neural: settings.neural });
   for (let i = 0; i < n; i++) if (keepNames[i] && !/^Speaker \d+$/.test(keepNames[i])) m.speakers[i] = keepNames[i];
   await recognise(m, (st) => { if (st.phase === 'voicemodel') toast(`Downloading voice model… ${Math.round(st.pct * 100)}%`, 60000); });
+  await nameRemaining(m);
   await save(); toast(`${n} speaker${n > 1 ? 's' : ''} found`); render();
 }
 
@@ -945,6 +976,36 @@ const actions = {
   allmeetings() { S.view = 'allmeetings'; S.mfilter = ''; render(); window.scrollTo(0, 0); },
   showdone() { S.showDone = !S.showDone; render(); },
   async opentasks(el) { await actions.open(el); S.tab = 'tasks'; render(); },
+  // Tap a task's text to change it (works inside a meeting and in Open tasks).
+  async taskedit(el) {
+    const local = S.view === 'meeting' && S.m && S.m.id === el.dataset.mid;
+    const m = local ? S.m : await db.getMeeting(el.dataset.mid), t = m && (m.tasks || []).find((x) => x.id == el.dataset.id); if (!t) return;
+    const nSlides = getSlides(m).length;
+    sheet(`<h2>Edit task</h2>
+      <textarea id="te-text" rows="4" style="width:100%">${esc(t.text)}</textarea>
+      <p class="small dim" style="margin-bottom:4px">Who should do it (leave empty for you)</p>
+      <input type="text" id="te-owner" value="${esc(t.owner || '')}" autocomplete="off">
+      ${nSlides ? `<p class="small dim" style="margin-bottom:4px">Slide number (empty if it is not about a slide)</p><input type="number" id="te-slide" inputmode="numeric" min="1" max="${nSlides}" value="${t.slide || ''}">` : ''}
+      <button class="primary wide" data-act="tasksave" data-mid="${m.id}" data-id="${t.id}">Save</button>
+      <button class="wide danger" data-act="taskdel" data-mid="${m.id}" data-id="${t.id}">Delete task</button>
+      <button class="ghost wide" data-act="closesheet">Cancel</button>`);
+  },
+  async tasksave(el) {
+    const local = S.view === 'meeting' && S.m && S.m.id === el.dataset.mid;
+    const m = local ? S.m : await db.getMeeting(el.dataset.mid), t = m && (m.tasks || []).find((x) => x.id == el.dataset.id); if (!t) return;
+    const text = $('#te-text').value.trim(); if (!text) return toast('The task needs some text');
+    t.text = text; t.owner = $('#te-owner').value.trim() || null;
+    if ($('#te-slide')) { const n = parseInt($('#te-slide').value, 10); t.slide = Number.isFinite(n) && n >= 1 && n <= getSlides(m).length ? n : null; }
+    t.edited = true;
+    await db.putMeeting(m); closeSheet(); render();
+  },
+  async taskdel(el) {
+    if (!confirm('Delete this task?')) return;
+    const local = S.view === 'meeting' && S.m && S.m.id === el.dataset.mid;
+    const m = local ? S.m : await db.getMeeting(el.dataset.mid); if (!m) return;
+    m.tasks = (m.tasks || []).filter((x) => x.id != el.dataset.id);
+    await db.putMeeting(m); closeSheet(); render();
+  },
   async toggleall(el) {
     const m = await db.getMeeting(el.dataset.mid), t = m && m.tasks.find((x) => x.id == el.dataset.id); if (!t) return;
     t.done = el.checked; await db.putMeeting(m);
