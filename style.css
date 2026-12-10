@@ -347,3 +347,11 @@ button.link { background: none; color: var(--acc); font-weight: 600; font-size: 
 .attime > button { width: 46px; flex: none; background: none; padding: 12px 0 0; font-size: 12px; font-weight: 700; color: var(--acc); text-align: left; font-variant-numeric: tabular-nums; align-self: flex-start; }
 .task.atrow { background: none; border-radius: 0; margin: 0; padding: 11px 0; box-shadow: none; }
 .task.atrow input[type=checkbox] { width: 22px; height: 22px; border-radius: 50%; }
+.atviews { grid-template-columns: repeat(3, 1fr); }
+.atviews::before { content: 'Order each meeting by'; grid-column: 1 / -1; font-size: 11px; font-weight: 600; color: #D5E0FA; text-transform: uppercase; letter-spacing: .05em; }
+.atgroup { margin-top: 20px; padding: 4px 16px 6px; border: 1.5px solid var(--line); border-radius: 22px; }
+.atgroup .athead { padding: 10px 0 6px; }
+.atsub { display: flex; align-items: center; gap: 10px; margin-top: 10px; padding: 6px 0 4px; font-size: 13px; font-weight: 700; color: var(--acc); }
+.atsub > span:last-child { font-size: 12px; color: var(--dim); font-weight: 600; }
+.atsub .av { width: 24px; height: 24px; font-size: 10px; flex: none; } .atsub .av.meav { background: var(--acc); color: #fff; }
+.atsub .atthumb { width: 44px; height: 28px; font-size: 11px; }
