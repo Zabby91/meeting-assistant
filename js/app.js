@@ -162,6 +162,7 @@ const ICON = {
   more: '<svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>',
   mic: '<svg class="i" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>',
   cam: '<svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>',
+  arrow: '<svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
 };
 const initials = (n) => { const w = String(n).trim().split(/\s+/); return /^Speaker$/i.test(w[0]) && w[1] ? 'S' + w[1] : (w[0][0] || '?').toUpperCase() + (w[1] ? w[1][0].toUpperCase() : ''); };
 const avatar = (m, i) => `<span class="av c${i % 6}">${esc(initials(spkName(m, i)))}</span>`;
@@ -172,7 +173,7 @@ function render() {
   $('#playerbar').hidden = !(S.view === 'meeting' && S.m && S.m.samples > 0 && !S.m.textOnly && !S.rec);
   const live = S.view === 'meeting' && !!S.rec && S.tab === 'record';
   document.body.classList.toggle('live', live);
-  const tc = $('meta[name=theme-color]'); if (tc) tc.content = live ? '#4C2FD1' : '#F6F5FB';
+  const tc = $('meta[name=theme-color]'); if (tc) tc.content = live ? '#1F55D6' : '#FFFFFF';
   if (S.view === 'home') return renderHome();
   if (S.view === 'alltasks') return renderAllTasks();
   if (S.view === 'allmeetings') return renderAllMeetings();
@@ -189,12 +190,15 @@ async function renderHome() {
   const voices = await db.listVoices();
   if (S.view !== 'home') return; // the user already moved on while this was loading
   const open = S.list.reduce((n, m) => n + (m.tasks || []).filter((t) => !t.done).length, 0);
-  app.innerHTML = `<div class="page">
-    <div class="hello">${greeting()}</div>
-    <h1>Meetings</h1>
+  // Cards up top: meetings that still have open tasks, else the latest ones.
+  const withOpen = S.list.filter((m) => (m.tasks || []).some((t) => !t.done));
+  const cards = (withOpen.length ? withOpen : S.list).slice(0, 4);
+  app.innerHTML = `<div class="page home">
+    <div class="hello">${new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })} · ${greeting()}</div>
+    <h1>Your<br><span class="lt">Meetings</span></h1>
     ${crashNote ? `<div class="warn">${esc(crashNote)}</div>` : ''}
     ${standalone ? '' : `<div class="warn">Install for best results: tap <b>Share</b> then <b>Add to Home Screen</b>, and open the app from its icon.</div>`}
-    <button class="hero" data-act="new"><span class="grow"><b>Start a meeting</b><span class="sub">Everything stays on your phone</span></span><span class="mic">${ICON.mic}</span></button>
+    <div class="carousel">${cards.map((m, i) => mcard(m, i)).join('') || '<div class="mcard empty">Your meetings will show up here. Tap Start recording below.</div>'}</div>
     <div class="stats">
       <button class="stat" data-act="alltasks"><big>${open}</big><span>open task${open === 1 ? '' : 's'} ›</span></button>
       <button class="stat teal" data-act="allmeetings"><big>${S.list.length}</big><span>meeting${S.list.length === 1 ? '' : 's'}${mSize ? ' · ' + mSize : ''} ›</span></button>
@@ -226,15 +230,32 @@ async function renderHome() {
       <p class="small dim">${self.crossOriginIsolated ? 'Multi-core is active.' : settings.coi ? 'Multi-core starts after the app reloads once.' : ''}</p>
       <p class="small dim" style="font-weight:400">Everything is processed and stored on this phone. Models are downloaded once, then work offline.</p>
       <button class="wide" data-act="storage">Storage${usage ? `: ${usage} in total, models included` : ''}. See what takes space</button>
-    </div></details></div>`;
+    </div></details>
+    <button class="cta" data-act="new">Start recording<span class="sq">${ICON.arrow}</span></button></div>`;
 }
 
+// Blue card for the carousel on the home screen.
+function mcard(m, i) {
+  const nOpen = (m.tasks || []).filter((t) => !t.done).length;
+  const when = new Date(m.createdAt);
+  const day = when.toDateString() === new Date().toDateString() ? when.toLocaleTimeString([], { timeStyle: 'short' }) : when.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  const bars = [20, 36, 52, 28, 44, 18, 34].map((h) => `<i style="height:${h}px"></i>`).join('');
+  const n = nOpen ? `<big>${nOpen}</big> / open task${nOpen === 1 ? '' : 's'}` : m.segments?.length ? 'Transcribed' : m.duration ? 'Not transcribed yet' : 'Not recorded';
+  return `<button class="mcard ${i ? 'alt' : ''}" data-act="open" data-id="${m.id}"><span class="when"><span>${day}${m.duration ? ' · ' + fmtTime(m.duration) : ''}</span><span>${Object.keys(m.speakers || {}).length || ''}</span></span>
+    <span class="bars" aria-hidden="true">${bars}</span><span><b>${esc(m.title)}</b><span class="n" style="display:block">${n}</span></span></button>`;
+}
+function dtile(m) {
+  const d = new Date(m.createdAt), today = d.toDateString() === new Date().toDateString();
+  const k = [...String(m.id)].reduce((a, c) => a + c.charCodeAt(0), 0) % 3;
+  const label = today ? d.toLocaleTimeString([], { timeStyle: 'short' }) : (Date.now() - d < 6 * 864e5 ? d.toLocaleDateString([], { weekday: 'short' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short' }));
+  return `<span class="dtile t${k}">${esc(label)}</span>`;
+}
 function meetingRow(m) {
   const ids = Object.keys(m.speakers || {}).map(Number).slice(0, 3);
   const nOpen = (m.tasks || []).filter((t) => !t.done).length;
   const when = new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   const info = [when, m.duration ? fmtTime(m.duration) : 'not recorded', m.tasks?.length ? `${nOpen} open task${nOpen === 1 ? '' : 's'}` : m.segments?.length ? 'transcribed' : ''].filter(Boolean).join(' · ');
-  return `<button class="meeting" data-act="open" data-id="${m.id}"><span class="grow"><b>${esc(m.title)}</b><span class="dim">${info}</span></span>
+  return `<button class="meeting" data-act="open" data-id="${m.id}">${dtile(m)}<span class="grow"><b>${esc(m.title)}</b><span class="dim">${info}</span></span>
     ${ids.length ? `<span class="avs">${ids.map((i) => avatar(m, i)).join('')}</span>` : ''}</button>`;
 }
 
@@ -337,7 +358,7 @@ function tabRecord() {
         <div id="snaps">${snapsHtml(m) || '<p class="small dim">None yet. Tap Snap slide when a new slide is on screen.</p>'}</div>
         <p class="small dim center" style="margin-top:20px">${wake.supported ? 'The screen stays on while recording.' : 'Set Auto-Lock to Never: this iPhone cannot keep the screen on automatically.'} Do not lock the phone or switch apps: iOS stops the microphone.</p>
       </div>
-      <div class="livebar"><button class="snapbtn" data-act="snap">${ICON.cam} Snap slide</button><button class="stopbtn" data-act="stop"><i></i> Stop</button></div>`;
+      <div class="livebar"><button class="snapbtn" data-act="snap">Snap slide<span class="sq">${ICON.cam}</span></button><button class="stopbtn" data-act="stop" aria-label="Stop recording"><i></i></button></div>`;
   }
   if (!m.samples) {
     return `<div class="stage"><span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
