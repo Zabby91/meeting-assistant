@@ -126,6 +126,8 @@ function render() {
   document.body.classList.toggle('live', live);
   const tc = $('meta[name=theme-color]'); if (tc) tc.content = live ? '#4C2FD1' : '#F6F5FB';
   if (S.view === 'home') return renderHome();
+  if (S.view === 'alltasks') return renderAllTasks();
+  if (S.view === 'allmeetings') return renderAllMeetings();
   renderMeeting();
 }
 
@@ -144,18 +146,12 @@ async function renderHome() {
     ${standalone ? '' : `<div class="warn">Install for best results: tap <b>Share</b> then <b>Add to Home Screen</b>, and open the app from its icon.</div>`}
     <button class="hero" data-act="new"><span class="grow"><b>Start a meeting</b><span class="sub">Everything stays on your phone</span></span><span class="mic">${ICON.mic}</span></button>
     <div class="stats">
-      <div class="stat"><big>${open}</big><span>open task${open === 1 ? '' : 's'}</span></div>
-      <div class="stat teal"><big>${S.list.length}</big><span>meeting${S.list.length === 1 ? '' : 's'}${usage ? ' · ' + usage : ''}</span></div>
+      <button class="stat" data-act="alltasks"><big>${open}</big><span>open task${open === 1 ? '' : 's'} ›</span></button>
+      <button class="stat teal" data-act="allmeetings"><big>${S.list.length}</big><span>meeting${S.list.length === 1 ? '' : 's'}${usage ? ' · ' + usage : ''} ›</span></button>
     </div>
-    ${S.list.length ? '<div class="sechead">Recent</div>' : ''}
-    ${S.list.map((m) => {
-      const ids = Object.keys(m.speakers || {}).map(Number).slice(0, 3);
-      const nOpen = (m.tasks || []).filter((t) => !t.done).length;
-      const when = new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-      const info = [when, m.duration ? fmtTime(m.duration) : 'not recorded', m.tasks?.length ? `${nOpen} open task${nOpen === 1 ? '' : 's'}` : m.segments?.length ? 'transcribed' : ''].filter(Boolean).join(' · ');
-      return `<button class="meeting" data-act="open" data-id="${m.id}"><span class="grow"><b>${esc(m.title)}</b><span class="dim">${info}</span></span>
-        ${ids.length ? `<span class="avs">${ids.map((i) => avatar(m, i)).join('')}</span>` : ''}</button>`;
-    }).join('') || '<p class="dim center" style="margin-top:28px">No meetings yet. Tap Start a meeting.</p>'}
+    ${S.list.length ? '<div class="sechead">Recent</div><p class="small dim" style="margin:-4px 0 6px;font-weight:400">Swipe a meeting to the right to delete it.</p>' : ''}
+    ${S.list.slice(0, 5).map(meetingRow).join('') || '<p class="dim center" style="margin-top:28px">No meetings yet. Tap Start a meeting.</p>'}
+    ${S.list.length > 5 ? `<button class="wide" data-act="allmeetings">See all ${S.list.length} meetings</button>` : ''}
     <details class="settings" id="voices" ${S.voicesOpen ? 'open' : ''}><summary>Voices${voices.length ? ` (${voices.length})` : ''}</summary>
     <div class="card">
       <p class="small dim" style="font-weight:400">Saved voices are recognised and named automatically in every new meeting. They are stored only on this phone.</p>
@@ -179,6 +175,50 @@ async function renderHome() {
       <p class="small dim">${self.crossOriginIsolated ? 'Multi-core is active.' : settings.coi ? 'Multi-core starts after the app reloads once.' : ''}</p>
       <p class="small dim" style="font-weight:400">Everything is processed and stored on this phone. Models are downloaded once, then work offline.${usage ? ` ${usage} used.` : ''}</p>
     </div></details></div>`;
+}
+
+function meetingRow(m) {
+  const ids = Object.keys(m.speakers || {}).map(Number).slice(0, 3);
+  const nOpen = (m.tasks || []).filter((t) => !t.done).length;
+  const when = new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  const info = [when, m.duration ? fmtTime(m.duration) : 'not recorded', m.tasks?.length ? `${nOpen} open task${nOpen === 1 ? '' : 's'}` : m.segments?.length ? 'transcribed' : ''].filter(Boolean).join(' · ');
+  return `<button class="meeting" data-act="open" data-id="${m.id}"><span class="grow"><b>${esc(m.title)}</b><span class="dim">${info}</span></span>
+    ${ids.length ? `<span class="avs">${ids.map((i) => avatar(m, i)).join('')}</span>` : ''}</button>`;
+}
+
+function subHeader(title, sub) {
+  return `<div class="top"><div class="row"><button class="iconbtn" data-act="home" aria-label="Back">${ICON.back}</button>
+    <div class="ttl"><b>${esc(title)}</b><span>${esc(sub)}</span></div></div></div>`;
+}
+
+// Every meeting, newest first, with a filter box.
+async function renderAllMeetings() {
+  S.list = await db.listMeetings();
+  if (S.view !== 'allmeetings') return;
+  app.innerHTML = `<div class="page">${subHeader('All meetings', `${S.list.length} meeting${S.list.length === 1 ? '' : 's'}`)}
+    ${S.list.length > 6 ? `<input type="text" id="mfilter" placeholder="Search by name, speaker or text" value="${esc(S.mfilter || '')}" style="margin:6px 0 4px">` : ''}
+    <div id="mlist">${allMeetingsRows()}</div></div>`;
+}
+function allMeetingsRows() {
+  const q = (S.mfilter || '').trim().toLowerCase();
+  const hit = (m) => !q || m.title.toLowerCase().includes(q) || Object.values(m.speakers || {}).some((n) => n.toLowerCase().includes(q)) || (m.tasks || []).some((t) => t.text.toLowerCase().includes(q)) || (m.segments || []).some((x) => x.text.toLowerCase().includes(q));
+  return S.list.filter(hit).map(meetingRow).join('') || '<p class="dim center" style="margin-top:28px">Nothing found.</p>';
+}
+
+// Open tasks from every meeting, grouped by meeting.
+async function renderAllTasks() {
+  S.list = await db.listMeetings();
+  if (S.view !== 'alltasks') return;
+  const withTasks = S.list.filter((m) => (m.tasks || []).some((t) => S.showDone || !t.done));
+  const open = S.list.reduce((n, m) => n + (m.tasks || []).filter((t) => !t.done).length, 0);
+  const done = S.list.reduce((n, m) => n + (m.tasks || []).filter((t) => t.done).length, 0);
+  app.innerHTML = `<div class="page">${subHeader('Open tasks', `${open} open${done ? ` · ${done} done` : ''}`)}
+    ${withTasks.map((m) => `<div class="tgroup"><div class="thead" data-act="opentasks" data-id="${m.id}"><div><div class="k">${new Date(m.createdAt).toLocaleDateString([], { dateStyle: 'medium' })}</div><div class="n">${esc(m.title)} ›</div></div></div>
+      ${m.tasks.filter((t) => S.showDone || !t.done).sort((a, b) => (a.slide || 1e9) - (b.slide || 1e9) || (a.t ?? 1e9) - (b.t ?? 1e9)).map((t) => `<div class="task ${t.done ? 'done' : ''}"><input type="checkbox" data-act="toggleall" data-mid="${m.id}" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
+        <div class="grow"><div class="tx">${esc(t.text)}</div><div class="small dim">${[t.slide ? 'Slide ' + t.slide : '', t.owner ? 'Owner: ' + esc(t.owner) : ''].filter(Boolean).join(' · ')}</div>
+        ${t.t !== null && t.t !== undefined ? `<button class="jump" data-act="jumpin" data-mid="${m.id}" data-t="${Math.max(0, t.t - 3)}"><i>▶</i>${fmtTime(t.t)}</button>` : ''}</div></div>`).join('')}</div>`).join('')
+      || `<p class="dim center" style="margin-top:40px">${done ? 'Everything is done.' : 'No tasks yet. They appear here once a meeting has a to-do list.'}</p>`}
+    ${done ? `<button class="wide" data-act="showdone">${S.showDone ? 'Hide done tasks' : `Show ${done} done task${done === 1 ? '' : 's'}`}</button>` : ''}</div>`;
 }
 
 function renderMeeting() {
@@ -484,14 +524,26 @@ const actions = {
     const m = { id: 'm' + Date.now().toString(36), title: 'Meeting ' + new Date().toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ' + new Date().toLocaleTimeString([], { timeStyle: 'short' }), createdAt: Date.now(), samples: 0, chunkOffsets: [], duration: 0, segments: [], speakers: {}, slides: [], marks: [], tasks: [], status: 'new' };
     await db.putMeeting(m); S.m = m; S.view = 'meeting'; S.tab = 'record'; render();
   },
-  async open(el) {
-    S.m = await db.getMeeting(el.dataset.id); S.view = 'meeting';
+  async open(el, id) {
+    const m = await db.getMeeting(id || el.dataset.id); if (!m) return;
+    S.from = S.view === 'alltasks' || S.view === 'allmeetings' ? S.view : null; // Back returns to the list we came from
+    S.m = m; S.view = 'meeting';
     S.tab = S.m.tasks?.length ? 'tasks' : S.m.segments?.length ? 'transcript' : 'record';
     if (S.job && S.job.id !== S.m.id) { /* a job for another meeting keeps running */ }
     render(); window.scrollTo(0, 0);
     if (S.m.samples) ensureAudio(true);
   },
-  home() { if (S.rec) return; unloadAudio(); S.view = 'home'; S.m = null; render(); },
+  home() { if (S.rec) return; unloadAudio(); S.view = S.m && S.from ? S.from : 'home'; S.from = null; S.m = null; render(); window.scrollTo(0, 0); },
+  alltasks() { S.view = 'alltasks'; render(); window.scrollTo(0, 0); },
+  allmeetings() { S.view = 'allmeetings'; S.mfilter = ''; render(); window.scrollTo(0, 0); },
+  showdone() { S.showDone = !S.showDone; render(); },
+  async opentasks(el) { await actions.open(el); S.tab = 'tasks'; render(); },
+  async toggleall(el) {
+    const m = await db.getMeeting(el.dataset.mid), t = m && m.tasks.find((x) => x.id == el.dataset.id); if (!t) return;
+    t.done = el.checked; await db.putMeeting(m);
+    el.closest('.task').classList.toggle('done', t.done);
+  },
+  async jumpin(el) { await actions.open(el, el.dataset.mid); S.tab = 'tasks'; render(); await jump(+el.dataset.t); },
   tab(el) { S.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
   rename() {
     sheet(`<h2>Meeting name</h2><input type="text" id="nm" value="${esc(S.m.title)}"><button class="primary wide" data-act="rename2">Save</button>`);
@@ -715,12 +767,43 @@ async function copy(text) {
 document.addEventListener('click', (e) => {
   if (S.rec?.interrupted) S.rec.ctx.resume().catch(() => {});
   const el = e.target.closest('[data-act]'); if (!el) return;
+  if (Date.now() - swipe.justSwiped < 400) return; // the tap that ends a swipe is not a tap
   const fn = actions[el.dataset.act]; if (!fn) return;
   // start the keep-awake helper inside the tap for anything that leads to recording or transcribing
   if (['rec', 'process', 'audiofile', 'sample', 'retranscribe', 'stop', 'spkcount', 'spkremember', 'voicerec'].includes(el.dataset.act)) wake.arm();
   if (el.tagName !== 'INPUT') e.preventDefault();
   Promise.resolve(fn(el)).catch((err) => { console.error(err); toast('Error: ' + err.message, 4000); });
 });
+// Swipe a meeting row to the right to delete it (home and All meetings).
+const swipe = { el: null, x: 0, y: 0, dx: 0, on: false, justSwiped: 0 };
+document.addEventListener('touchstart', (e) => {
+  const el = e.target.closest('.meeting'); if (!el || e.touches.length !== 1) return;
+  Object.assign(swipe, { el, x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0, on: false });
+}, { passive: true });
+document.addEventListener('touchmove', (e) => {
+  if (!swipe.el) return;
+  const dx = e.touches[0].clientX - swipe.x, dy = e.touches[0].clientY - swipe.y;
+  if (!swipe.on) { if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { swipe.el = null; return; } if (dx > 14 && dx > Math.abs(dy) * 1.5) swipe.on = true; else return; }
+  swipe.dx = Math.max(0, dx);
+  swipe.el.style.transition = 'none';
+  swipe.el.style.transform = `translateX(${swipe.dx}px)`;
+  swipe.el.classList.toggle('swipe-del', swipe.dx > 110);
+}, { passive: true });
+const swipeEnd = async () => {
+  const el = swipe.el; swipe.el = null; if (!el || !swipe.on) return;
+  swipe.justSwiped = Date.now();
+  const reset = () => { el.style.transition = 'transform .2s'; el.style.transform = ''; el.classList.remove('swipe-del'); };
+  if (swipe.dx <= 110) return reset();
+  const m = await db.getMeeting(el.dataset.id);
+  if (!m || (S.job && S.job.id === m.id) || !confirm(`Delete "${m.title}", its recording and its tasks? This cannot be undone.`)) return reset();
+  el.style.transition = 'transform .2s, opacity .2s'; el.style.transform = 'translateX(110%)'; el.style.opacity = '0';
+  await db.deleteMeeting(m.id);
+  setTimeout(render, 200);
+};
+document.addEventListener('touchend', swipeEnd);
+document.addEventListener('touchcancel', () => { if (swipe.el) { swipe.el.style.transform = ''; swipe.el.classList.remove('swipe-del'); swipe.el = null; } });
+
+document.addEventListener('input', (e) => { if (e.target.id === 'mfilter') { S.mfilter = e.target.value; const l = $('#mlist'); if (l) l.innerHTML = allMeetingsRows(); } });
 document.addEventListener('change', (e) => {
   const k = e.target.dataset?.set; if (!k) return;
   settings[k] = k === 'neural' || k === 'gpu' || k === 'coi' || k === 'voices' ? e.target.value === '1' : e.target.value; saveSettings();
