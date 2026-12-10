@@ -35,31 +35,84 @@ const redirectUri = () => new URL('./', location.href).href;
 
 class NeedSignIn extends Error { constructor() { super('Google sign-in needed'); } }
 
-// ---- Sign-in (redirect flow: works in the home-screen app, where pop-ups don't) ----------------------
-export function signIn({ silent = false } = {}) {
-  if (!clientId()) throw new Error('Add the Google client ID first');
-  const state = Math.random().toString(36).slice(2);
-  sessionStorage.setItem('syncState', state);
-  sessionStorage.setItem('syncSilentTried', '1');
+// ---- Sign-in -------------------------------------------------------------------------------------
+// Browsers (Safari tab, Mac): full-page redirect to Google and back.
+// Home-screen app on iPhone: a redirect would finish in a separate in-app browser whose storage the app can't see,
+// so Google opens in a pop-up instead, and the pop-up hands the token back (message to its opener, BroadcastChannel,
+// or shared storage, whichever this iPhone allows), then closes.
+export const standalone = () => !!(navigator.standalone || matchMedia('(display-mode: standalone)').matches);
+const HANDOFF = 'syncHandoff';
+let pendingPopup = null; // { state, win, timer }
+
+function authUrl(state, silent) {
   const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
   u.search = new URLSearchParams({ client_id: clientId(), redirect_uri: redirectUri(), response_type: 'token', scope: SCOPE, state, include_granted_scopes: 'true', ...(silent ? { prompt: 'none' } : {}) });
-  location.assign(u.href);
+  return u.href;
+}
+function acceptToken(token, expiresIn) {
+  cfg.token = token; cfg.exp = Date.now() + (+expiresIn || 3600) * 1000;
+  cfg.on = true; cfg.signedInOnce = true; lastError = ''; saveCfg();
 }
 
-// Called once at start-up, before anything renders: picks up the token Google hands back in the address.
-function takeRedirect() {
-  if (!location.hash.includes('state=')) return;
-  const p = new URLSearchParams(location.hash.slice(1));
-  const ok = p.get('state') && p.get('state') === sessionStorage.getItem('syncState');
-  history.replaceState(null, '', location.pathname + location.search);
-  if (!ok) return;
-  sessionStorage.removeItem('syncState');
-  if (p.get('access_token')) {
-    cfg.token = p.get('access_token'); cfg.exp = Date.now() + (+p.get('expires_in') || 3600) * 1000;
-    cfg.on = true; cfg.signedInOnce = true; lastError = ''; saveCfg();
-  } else if (p.get('error')) {
-    lastError = p.get('error') === 'access_denied' ? 'Google sign-in was cancelled' : 'Sign in to Google again to keep syncing';
+// Must be called straight from a tap (pop-ups need one).
+export function signIn({ silent = false, popup = standalone() } = {}) {
+  if (!clientId()) throw new Error('Add the Google client ID first');
+  const state = (popup ? 'p.' : 'r.') + Math.random().toString(36).slice(2);
+  if (!popup) {
+    sessionStorage.setItem('syncState', state);
+    sessionStorage.setItem('syncSilentTried', '1');
+    location.assign(authUrl(state, silent));
+    return;
   }
+  localStorage.setItem('syncPopupState', state);
+  const win = window.open(authUrl(state, silent), 'ma-google-signin');
+  if (!win) { lastError = 'The sign-in window was blocked. Try again'; hooks.onStatus('idle'); return; }
+  clearTimeout(pendingPopup?.timer);
+  pendingPopup = { state, win, timer: setTimeout(() => { if (pendingPopup?.state === state && !tokenOk()) { lastError = 'Sign-in did not come back to the app'; hooks.onStatus('idle'); } }, 5 * 60e3) };
+}
+
+function popupResult(d) {
+  if (!d || d.type !== 'ma-sync-token') return;
+  const want = pendingPopup?.state || localStorage.getItem('syncPopupState');
+  if (!want || d.state !== want) return;
+  pendingPopup = null; localStorage.removeItem('syncPopupState'); localStorage.removeItem(HANDOFF);
+  if (d.token) { acceptToken(d.token, d.expiresIn); hooks.onStatus('idle'); syncNow().catch((e) => console.warn('sync', e)); }
+  else { lastError = d.error === 'access_denied' ? 'Google sign-in was cancelled' : 'Google sign-in did not finish. Try again'; hooks.onStatus('idle'); }
+}
+
+// At start-up: is this page Google coming back? Returns 'popup' when this page is the pop-up (the app must not start here).
+function takeRedirect() {
+  if (!location.hash.includes('state=')) return '';
+  const p = new URLSearchParams(location.hash.slice(1));
+  const state = p.get('state') || '';
+  history.replaceState(null, '', location.pathname + location.search);
+  if (state.startsWith('p.')) {
+    const d = { type: 'ma-sync-token', state, token: p.get('access_token') || '', expiresIn: p.get('expires_in') || '', error: p.get('error') || '' };
+    try { window.opener?.postMessage(d, location.origin); } catch {}
+    try { const bc = new BroadcastChannel('ma-sync'); bc.postMessage(d); bc.close(); } catch {}
+    try { localStorage.setItem(HANDOFF, JSON.stringify({ ...d, at: Date.now() })); } catch {}
+    // Same storage as the app (no opener needed): the app picks it up when it comes back to the front.
+    document.body.innerHTML = `<div style="font:16px/1.5 -apple-system,system-ui,sans-serif;padding:48px 24px;text-align:center">
+      <h2 style="margin:0 0 8px">${d.token ? 'Signed in to Google' : 'Sign-in did not finish'}</h2>
+      <p style="color:#666">You can close this window and go back to the app.</p></div>`;
+    setTimeout(() => { try { window.close(); } catch {} }, 600);
+    return 'popup';
+  }
+  const ok = state && state === sessionStorage.getItem('syncState');
+  if (!ok) return '';
+  sessionStorage.removeItem('syncState');
+  if (p.get('access_token')) acceptToken(p.get('access_token'), p.get('expires_in'));
+  else if (p.get('error')) lastError = p.get('error') === 'access_denied' ? 'Google sign-in was cancelled' : 'Sign in to Google again to keep syncing';
+  return '';
+}
+function listenForPopup() {
+  addEventListener('message', (e) => { if (e.origin === location.origin) popupResult(e.data); });
+  try { new BroadcastChannel('ma-sync').onmessage = (e) => popupResult(e.data); } catch {}
+  const fromStorage = () => { try { const d = JSON.parse(localStorage.getItem(HANDOFF) || 'null'); if (d && Date.now() - d.at < 10 * 60e3) popupResult(d); } catch {} };
+  addEventListener('storage', (e) => { if (e.key === HANDOFF) fromStorage(); });
+  addEventListener('focus', fromStorage);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fromStorage(); });
+  fromStorage();
 }
 
 // ---- Drive calls ------------------------------------------------------------------------------------
@@ -263,6 +316,7 @@ export async function fetchAudio(id) {
 }
 
 export const syncState = () => ({
+  needsTap: cfg.on && cfg.signedInOnce && !tokenOk() && standalone(),
   on: cfg.on, audio: cfg.audio, last: cfg.last, signedIn: tokenOk(), signedInOnce: cfg.signedInOnce,
   clientId: clientId(), builtInClientId: !!BUILT_IN_CLIENT_ID, error: lastError, running: !!running,
 });
@@ -272,10 +326,12 @@ export const NeedSignInError = NeedSignIn;
 // Start-up: take a token from the address bar, then sync on open, after edits (a short pause first) and on return to the app.
 export function initSync(h) {
   hooks = { ...hooks, ...h };
-  takeRedirect();
+  if (takeRedirect() === 'popup') return { redirecting: true };
+  listenForPopup();
   if (!cfg.on) return { redirecting: false };
   // Token expired: quietly ask Google again, once per app launch (no screen if still signed in there).
-  if (!tokenOk() && cfg.signedInOnce && clientId() && !sessionStorage.getItem('syncSilentTried') && navigator.onLine !== false) {
+  // Not in the home-screen app: there it needs a tap (pop-up), so the app shows a "Sync" button instead.
+  if (!standalone() && !tokenOk() && cfg.signedInOnce && clientId() && !sessionStorage.getItem('syncSilentTried') && navigator.onLine !== false) {
     signIn({ silent: true });
     return { redirecting: true };
   }

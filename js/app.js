@@ -50,8 +50,8 @@ const S = { view: 'home', m: null, tab: 'record', rec: null, job: null, curSlide
 // ---- small UI helpers -------------------------------------------------------
 let toastT;
 function toast(msg, ms = 2200) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => (t.hidden = true), ms); }
-function sheet(html) { $('#sheet-body').innerHTML = html; $('#sheet-body').style.transform = ''; $('#sheet').hidden = false; document.documentElement.classList.add('sheet-open'); hydrate($('#sheet-body')); }
-function closeSheet() { $('#sheet').hidden = true; $('#sheet-body').innerHTML = ''; $('#sheet-body').style.transform = ''; document.documentElement.classList.remove('sheet-open'); }
+function sheet(html) { $('#sheet-body').innerHTML = html; $('#sheet-body').style.transform = ''; $('#sheet').hidden = false; document.documentElement.classList.add('sheet-open'); hydrate($('#sheet-body')); syncPill(); }
+function closeSheet() { $('#sheet').hidden = true; $('#sheet-body').innerHTML = ''; $('#sheet-body').style.transform = ''; document.documentElement.classList.remove('sheet-open'); syncPill(); }
 const dismissSheet = () => (S.vc ? vcFinish() : closeSheet());
 $('#sheet-bg').onclick = dismissSheet;
 // Pull the sheet down to close it (from its top, or anywhere once its content is scrolled to the top). The page behind never moves.
@@ -205,6 +205,7 @@ const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good 
 
 function render() {
   $('#playerbar').hidden = !(S.view === 'meeting' && S.m && S.m.samples > 0 && !S.m.textOnly && !S.rec);
+  syncPill();
   const live = S.view === 'meeting' && !!S.rec && S.tab === 'record';
   document.body.classList.toggle('live', live);
   const tc = $('meta[name=theme-color]'); if (tc) tc.content = live ? '#1F55D6' : '#FFFFFF';
@@ -277,6 +278,18 @@ async function homeMenu(tab = S.menuTab || 'voices') {
   sheet(`<h2>Menu</h2><div class="tabs menutabs"><button class="${tab === 'voices' ? 'on' : ''}" data-act="menutab" data-tab="voices">Voices${voices.length ? ` (${voices.length})` : ''}</button><button class="${tab === 'settings' ? 'on' : ''}" data-act="menutab" data-tab="settings">Settings</button></div>${body}`);
 }
 
+// Home-screen app on iPhone: Google sign-in lasts an hour and renewing it needs a tap, so offer one on Home.
+function syncPill() {
+  let el = $('#syncpill');
+  const show = S.view === 'home' && !S.rec && !S.job && syncState().needsTap && $('#sheet').hidden;
+  if (!show) { if (el) el.hidden = true; return; }
+  if (!el) {
+    el = document.createElement('button'); el.id = 'syncpill'; el.dataset.act = 'syncnow';
+    el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));z-index:15;border:0;border-radius:999px;padding:9px 16px;background:#1F55D6;color:#fff;font:600 14px Montserrat,system-ui,sans-serif;box-shadow:0 4px 14px rgba(31,85,214,.35);width:auto';
+    document.body.appendChild(el);
+  }
+  el.textContent = '↻ Tap to sync with Google Drive'; el.hidden = false;
+}
 function syncLabel() {
   const s = syncState();
   if (!s.on) return 'Sync with Google Drive: off';
@@ -959,7 +972,7 @@ const actions = {
     setSync({ on: true }); signIn();
   },
   async syncnow() {
-    if (!syncState().signedIn) { if (S.rec || S.job) return toast('Wait for recording or processing to finish first'); return signIn(); }
+    if (!syncState().signedIn) { if (S.rec || S.job) return toast('Wait for recording or processing to finish first'); const st = syncState(); return signIn({ silent: st.signedInOnce && !st.error }); }
     try {
       const r = await syncNow({ progress: (p) => { const e = $('#syncprog'); if (e) e.textContent = `Syncing… ${Math.round(p * 100)}%`; } });
       if (r) toast(r.up + r.down + r.deleted ? `Synced: ${r.up} sent, ${r.down} received${r.deleted ? `, ${r.deleted} deleted` : ''}` : 'Everything is up to date', 2500);
@@ -1538,7 +1551,7 @@ registerSW(false);
 window.__S = S; // for debugging
 const syncBoot = initSync({
   busy: (id) => (S.rec && S.m?.id === id) || S.job?.id === id,
-  onStatus: () => { const e = $('#syncprog'); if (e && !syncState().running) syncSheet(); },
+  onStatus: () => { syncPill(); const e = $('#syncprog'); if (e && !syncState().running) syncSheet(); else if (!$('#sheet').hidden && $('[data-act="syncstart"]') && syncState().signedInOnce) syncSheet(); },
   onChange: async (ids) => {
     if (S.m && ids.includes(S.m.id)) { const m = await db.getMeeting(S.m.id); if (m) S.m = m; else { S.m = null; S.view = 'home'; } }
     const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
