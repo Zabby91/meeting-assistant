@@ -201,10 +201,28 @@ function renderMeeting() {
 function jobHtml() {
   const j = S.job; if (!j) return '';
   const label = { download: 'Downloading speech model (first time only)', transcribe: 'Transcribing on your phone', speakers: 'Detecting speakers', voicemodel: 'Downloading voice model (first time only)', voices: 'Recognising saved voices', link: 'Linking slides' }[j.phase] || 'Working';
-  return `<div class="card" id="job"><b>${label}…</b><progress value="${j.pct || 0}" max="1"></progress>
-    <p class="small dim">${j.phase === 'transcribe' && j.eta ? `About ${fmtTime(j.eta)} left (${j.rate.toFixed(1)}× real time). ` : ''}Keep the app open and the screen on.</p>
+  return `<div class="card" id="job"><b>${label}…</b><progress id="jobbar" value="${j.pct || 0}" max="1"></progress>
+    <p class="small dim"><span id="jobeta">${jobEta()}</span>Keep the app open and the screen on.</p>
     <button class="wide" data-act="stopjob">Pause</button></div>`;
 }
+// Between two real updates, keep the bar and the countdown moving at the measured speed.
+function jobNow() {
+  const j = S.job; if (!j || j.phase !== 'transcribe' || !j.eta) return { pct: j?.pct || 0, eta: 0 };
+  const dt = (performance.now() - (j.at || performance.now())) / 1000;
+  const total = j.eta / Math.max(1e-6, 1 - j.pct); // wall seconds for the whole job at this speed
+  return { pct: Math.min(j.pct + dt / total, j.pct + (j.step || 0) * 0.95, 0.999), eta: Math.max(1, j.eta - dt) };
+}
+function jobEta() {
+  const j = S.job; if (!j || j.phase !== 'transcribe') return '';
+  if (!j.eta) return 'Starting… ';
+  const n = jobNow();
+  return `${Math.floor(n.pct * 100)}% · about ${fmtTime(n.eta)} left (${j.rate.toFixed(1)}× real time). `;
+}
+setInterval(() => {
+  if (!S.job || S.job.phase !== 'transcribe') return;
+  const bar = $('#jobbar'), eta = $('#jobeta'); if (!bar || !eta) return;
+  bar.value = jobNow().pct; eta.textContent = jobEta();
+}, 1000);
 
 function snapsHtml(m) {
   const ph = (m.marks || []).filter((k) => k.img);
@@ -409,7 +427,7 @@ async function processMeeting() {
   const m = S.m; if (S.job) return;
   const job = (S.job = { phase: 'download', pct: 0, stop: false, id: m.id });
   m.lastError = null;
-  const upd = (st) => { Object.assign(job, st); if (S.m === m) { const el = $('#job'); if (el) { el.outerHTML = jobHtml(); } } };
+  const upd = (st) => { Object.assign(job, st); if (st.eta !== undefined) job.at = performance.now(); if (S.m === m) { const el = $('#job'); if (el) { el.outerHTML = jobHtml(); } } };
   render();
   await wake.on();
   const vis = () => { if (document.visibilityState === 'visible' && S.job) wake.on(); };

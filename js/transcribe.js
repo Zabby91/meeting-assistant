@@ -39,7 +39,7 @@ export function resetWorker(reason = 'stopped') {
   waits.clear();
 }
 
-const WINDOW_S = 60;
+const WINDOW_S = 30; // one Whisper pass per window: frequent progress, and no overlap to compute twice
 
 // Find a quiet spot near the end of the window so we do not cut words in half.
 function quietCut(pcm, searchS = 6) {
@@ -113,10 +113,10 @@ export function dropLoops(segs) {
 export async function transcribeMeeting(m, settings, onStatus, shouldStop = () => false) {
   m.segments = m.segments || [];
   let pos = m.transcribedSamples || 0;
-  const t0 = performance.now();
-  const startPos = pos;
+  let rate = 0; // audio seconds per wall second, smoothed over recent windows
   while (pos < m.samples) {
     if (shouldStop()) return false;
+    let tWin = performance.now();
     const last = pos + WINDOW_S * SR >= m.samples;
     let pcm = await readPcm(m, pos, pos + WINDOW_S * SR);
     if (!last) pcm = pcm.subarray(0, quietCut(pcm));
@@ -135,6 +135,7 @@ export async function transcribeMeeting(m, settings, onStatus, shouldStop = () =
             if (ev.type === 'download') onStatus({ phase: 'download', pct: ev.loaded / ev.total });
             if (ev.type === 'device') m.asrDevice = ev.device;
             if (ev.type === 'stage' && ev.threads) m.asrThreads = ev.threads;
+            if (ev.type === 'stage' && ev.stage === 'transcribing' && !timer) { tWin = performance.now(); onStatus({ phase: 'transcribe' }); }
             if (ev.type === 'stage' && ev.stage === 'transcribing' && !timer) timer = setTimeout(() => { timedOut = true; resetWorker('timeout'); }, limit);
           },
           [send.buffer],
@@ -157,8 +158,9 @@ export async function transcribeMeeting(m, settings, onStatus, shouldStop = () =
     pos += n;
     m.transcribedSamples = pos;
     await db.putMeeting(m);
-    const rate = (pos - startPos) / SR / ((performance.now() - t0) / 1000);
-    onStatus({ phase: 'transcribe', pct: pos / m.samples, eta: (m.samples - pos) / SR / Math.max(rate, 0.01), rate });
+    const r = n / SR / Math.max(0.05, (performance.now() - tWin) / 1000);
+    rate = rate ? rate * 0.8 + Math.min(r, rate * 4) * 0.2 : r;
+    onStatus({ phase: 'transcribe', pct: pos / m.samples, eta: (m.samples - pos) / SR / Math.max(rate, 0.01), rate, step: n / m.samples });
   }
   return true;
 }
