@@ -201,7 +201,7 @@ const ICON = {
 const initials = (n) => { const w = String(n).trim().split(/\s+/); return /^Speaker$/i.test(w[0]) && w[1] ? 'S' + w[1] : (w[0][0] || '?').toUpperCase() + (w[1] ? w[1][0].toUpperCase() : ''); };
 const avatar = (m, i) => `<span class="av c${i % 6}">${esc(initials(spkName(m, i)))}</span>`;
 const spkIds = (m) => { const ids = [...new Set((m.segments || []).map((s) => s.spk))]; return ids.length ? ids.sort((a, b) => a - b) : []; };
-const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
+const greeting = () => ''; // the hourly message is written by fx.js (fx.hello)
 
 function render() {
   $('#playerbar').hidden = !(S.view === 'meeting' && S.m && S.m.samples > 0 && !S.m.textOnly && !S.rec);

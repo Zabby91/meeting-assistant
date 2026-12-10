@@ -176,7 +176,16 @@ async function home(app) {
   if (!name) try { name = localStorage.getItem('fx-name') || ''; } catch {}
   const h = new Date().getHours(), doneToday = loadDays().has(today());
   const open = +($('.stat big', app)?.textContent || 0);
-  const g = doneToday && !open ? `Nice work today${name ? ', ' + name : ''} 👏` : h < 12 ? `Buongiorno${name ? ', ' + name : ''} ☕` : h < 18 ? `Buon pomeriggio${name ? ', ' + name : ''}` : doneToday ? `Nice work today${name ? ', ' + name : ''} 👏` : `Buonasera${name ? ', ' + name : ''}`;
+  // A different little message for every hour (Francesco asked for these instead of Buongiorno / Buonasera).
+  const MSG = ['Still up{n}? Rest is productive too 🌙', 'The night shift. Be kind to yourself', 'Deep night. The slides can wait 💤', 'Even the inbox is asleep',
+    'Early bird{n}? The world is still quiet', 'First light is on its way', 'Fresh day, clean slate{n} ☀️', 'Coffee first, decks later ☕',
+    'Ready when you are{n}', 'Let’s make today a good one{n}', 'Deep focus hour. You’ve got this', 'Halfway to lunch{n} 🍝',
+    'Lunch is part of the plan 🍽️', 'Good energy for the afternoon{n}', 'Steady wins the day 🌤️', 'Golden hour for good feedback',
+    'Coffee number two{n}? ☕', 'Last push of the day 💪', 'Wrapping up nicely{n}', 'You did good today{n} 🌇',
+    'Time to switch off{n}', 'Evening calm. Tasks will keep', 'Wind down{n}, tomorrow’s ready', 'Sleep well{n} ✨'];
+  const nm = name && !/^me$/i.test(name) ? name : '';
+  let g = MSG[h].replace('{n}', nm ? ', ' + nm : '');
+  if (doneToday && !open && h >= 12) g = `All done for today${nm ? ', ' + nm : ''} 👏`;
   const date = new Date().toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
   hello.innerHTML = `<span>${date}</span><span class="fx-greet">${g.replace(/[<&]/g, '')}</span>`;
   const n = 0; // streak flame removed at Francesco's request (2026-12-10)
