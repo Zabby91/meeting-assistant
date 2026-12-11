@@ -13,6 +13,7 @@ import { reviewClips, clipPcm, applyReview, identifySpeakers, rememberSpeaker, e
 import { getSlides, hasDeck, importPdf, importPptx, linkSlides } from './slides.js';
 import { buildPrompt, buildTaskPrompt, buildTasksPrompt, parseReply, fmtTime, groupTasks, tasksAsText } from './tasks.js';
 import { fx } from './fx.js';
+import { sceneHtml } from './scene.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -378,13 +379,13 @@ function sunPath(list) {
   const orb = sunUp() ? '<span class="sun"><i></i></span>' : '';
   const extras = night
     ? [[18, 92], [42, 112], [68, 98], [90, 118]].map(([l, t], i) => `<i class="fly" style="left:${l}%;top:${t}px;animation-delay:${i * .6}s"></i>`).join('')
-    : '<span class="bird"><svg width="22" height="10" viewBox="0 0 22 10" aria-hidden="true"><path d="M1 5 Q6 0 11 5 Q16 0 21 5"/></svg></span>';
+    : '';
   const fmt = (mh) => `${String(Math.floor(mh)).padStart(2, '0')}:${String(Math.round((mh % 1) * 60)).padStart(2, '0')}`;
   const next = items.find((x) => !x.done && x.h >= h);
   const legend = items.length
     ? items.slice(0, 3).map((x) => `<span class="${x.done ? 'done' : ''}">● ${fmt(x.h)} ${esc(x.m.title.length > 22 ? x.m.title.slice(0, 21) + '…' : x.m.title)}</span>`).join(' · ')
     : night ? 'No meetings today. Rest well.' : 'No meetings today yet.';
-  return `<div class="sunpath" aria-hidden="true">
+  return `<div class="sunpath withscene" aria-hidden="true">${sceneHtml(night, sunUp())}
     <svg viewBox="0 0 350 140" preserveAspectRatio="none"><path class="arc" d="M20 110 Q175 -20 330 110"/>${dots}
       <text x="20" y="132">9</text><text x="175" y="132">14</text><text x="330" y="132">19</text></svg>
     <span class="orb" style="left:${(ox / 350 * 100).toFixed(2)}%;top:${oy.toFixed(0)}px">${orb}</span>${extras}
