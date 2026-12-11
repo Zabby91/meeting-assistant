@@ -1086,12 +1086,30 @@ const actions = {
       <div class="mgroup">${models.length ? models.map((x, i) => `<div class="mrow"><span class="mic2" style="background:${COL[i % COL.length]}">${MI.wave}</span><span class="mtx"><b>${esc(label(x.id).replace('Speech model: ', 'Speech · '))}</b><small>${mb(x.bytes)}${inUse.has(x.id) ? ' · in use' : ''}</small></span><button class="stdel" data-act="modeldel" data-id="${esc(x.id)}" aria-label="Delete">${MI.bin}</button></div>`).join('') : '<div class="mrow"><span class="mtx"><small>None downloaded.</small></span></div>'}</div>
       ${unused.length ? `<button class="vme" data-act="modeldel" data-id="${esc(unused.map((x) => x.id).join(','))}">Delete the ${unused.length} I am not using (${mb(unused.reduce((n, x) => n + x.bytes, 0))})</button>` : ''}
       <div class="mgtitle">MEETINGS · ${mb(meetTot)}</div>
-      <div class="mgroup">${rows.length ? rows.slice(0, 30).map((x) => `<button class="mrow" data-act="open" data-id="${x.m.id}"><span class="mic2 disk" style="background:#F7B32B">${MI.doc}</span><span class="mtx"><b>${esc(x.m.title)}</b></span><span class="mval">${mb(x.n)}</span><span class="mchev">›</span></button>`).join('') : '<div class="mrow"><span class="mtx"><small>No meetings yet.</small></span></div>'}</div>
+      <div class="mgroup">${rows.length ? rows.slice(0, 30).map((x) => { const au = !x.m.textOnly && (ms.sizes[x.m.id]?.audio || 0) > 0; return `<div class="mrow" role="button" data-act="open" data-id="${x.m.id}"><span class="mic2 disk" style="background:#F7B32B">${MI.doc}</span><span class="mtx"><b>${esc(x.m.title)}</b><small>${x.m.textOnly ? 'Text only' : au ? 'With audio' : 'No audio'}</small></span><span class="mval">${mb(x.n)}</span>${au ? `<button class="stslim" data-act="slimask" data-id="${x.m.id}" style="margin-left:8px;white-space:nowrap">Remove audio</button>` : '<span class="mchev">›</span>'}</div>`; }).join('') : '<div class="mrow"><span class="mtx"><small>No meetings yet.</small></span></div>'}</div>
       ${ms.orphans.bytes > 1e5 ? `<button class="vme" data-act="orphandel">Clear ${mb(ms.orphans.bytes)} left over from deleted or interrupted imports</button>` : ''}
-      <p class="small dim mnote">To free a meeting's space, open it and use the ⋯ menu: Remove audio, keep text, or Delete meeting.</p></div>`);
+      <p class="small dim mnote">Remove audio keeps the transcript, speakers, tasks, slides and photos, and deletes the recording for good. To delete a whole meeting, swipe it left on the Meetings list.</p></div>`);
   },
   async modeldel(el) { await deleteModels(el.dataset.id.split(',')); resetWorker('stopped'); toast('Deleted'); actions.storage(); },
   async orphandel() { await deleteOrphans(S.orphans || []); toast('Cleared'); actions.storage(); },
+  // Same as "Remove audio, keep text" in a meeting's menu, but straight from the Storage list.
+  async slimask(el) {
+    const m = await db.getMeeting(el.dataset.id); if (!m) return;
+    sheet(`<h2>Remove the audio of "${esc(m.title)}"?</h2>
+      <p class="small"><b>Kept:</b> the transcript, who said what, the to-do list, the slides and slide photos.</p>
+      <p class="small"><b>Gone for good:</b> the recording. No more playback, no tap-to-hear on a line or task, no transcribing or detecting speakers again, and no saving or checking voices from this meeting.</p>
+      <button class="wide danger" data-act="slimdo" data-id="${m.id}">Remove the audio</button>
+      <button class="wide" data-act="storage">Cancel</button>`);
+  },
+  async slimdo(el) {
+    const id = el.dataset.id, m = await db.getMeeting(id); if (!m) return;
+    if ((S.job && S.job.id === id) || (S.rec && S.m && S.m.id === id)) return toast('Wait for the recording or processing of that meeting to finish first');
+    if (P.id === id) unloadAudio();
+    await db.removeAudio(id);
+    m.textOnly = true; delete m.origAudio; delete m.origBytes; await db.putMeeting(m);
+    if (S.m && S.m.id === id) Object.assign(S.m, { textOnly: true }), delete S.m.origAudio, delete S.m.origBytes;
+    toast('Audio removed, text kept'); render(); actions.storage();
+  },
   slim() {
     sheet(`<h2>Remove audio, keep text?</h2>
       <p class="small"><b>Kept:</b> the transcript, who said what, the to-do list, the slides and slide photos, and which slide each line belongs to.</p>
