@@ -606,3 +606,6 @@ body.night .home .stat { background: rgba(255,255,255,.08); }
 .spkpc { font-size: 11px; font-weight: 700; color: var(--acc); background: #EAF0FD; border-radius: 10px; padding: 2px 7px; }
 #sheet-body #spkpicks button.spkchip.best.best { box-shadow: 0 0 0 2px var(--acc); }
 #sheet-body #spkpicks button.spkchip:active { transform: scale(.97); }
+.mgroup div.mrow[role=button] { cursor: pointer; }
+#sheet-body .mgroup button.stslim:not(.x) { display: inline-flex; align-items: center; gap: 5px; flex: none; margin: 0 0 0 4px; padding: 6px 10px 6px 8px; min-height: 0; border-radius: 12px; background: #FFF1DC; color: #B66D00; border: 0; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.stslim svg { width: 14px; height: 14px; }
