@@ -46,7 +46,6 @@ export async function identifySpeakers(m, onStatus = () => {}) {
   // If the user said who is in the meeting, only look for those people (and the user), and be a little more willing to match them.
   // (an attendee typed by name counts too when a saved voice has that name)
   const expected = new Set(voices.filter((v) => (m.attendees || []).some((a) => a.voiceId === v.id || String(a.name || '').toLowerCase() === v.name.toLowerCase())).map((v) => v.id));
-  if (expected.size) voices = voices.filter((v) => v.me || expected.has(v.id));
   const need = (v) => (expected.has(v.id) ? MATCH - 0.05 : MATCH);
   m.speakerVoice = {}; m.voiceScore = {}; delete m.meSpk;
   m.voiceAll = {}; m.voiceRun = { at: Date.now(), voices: voices.map((v) => v.name), listed: expected.size };
@@ -67,23 +66,14 @@ export async function identifySpeakers(m, onStatus = () => {}) {
   const usedK = new Set(), usedV = new Set(); let n = 0;
   m.speakers = m.speakers || {};
   for (const p of pairs) {
+    // Francesco's rule (2026-12-10): only his own voice is named automatically. Everyone else stays "Speaker N"
+    // until he picks the person himself; the scores are kept only as hints for that choice.
+    if (!p.v.me) continue;
     if (p.score < need(p.v)) continue;
     if (usedK.has(p.k) || usedV.has(p.v.id)) continue;
     usedK.add(p.k); usedV.add(p.v.id); n++;
     m.speakers[p.k] = p.v.name; m.speakerVoice[p.k] = p.v.id; m.voiceScore[p.k] = +p.score.toFixed(2);
     if (p.v.me) m.meSpk = p.k;
-  }
-  // The user told us who is in the meeting, so for those people this is a choice among a few known voices, not a search:
-  // take the listed person a leftover voice resembles most, if clearly more than it resembles anyone else.
-  if (expected.size) {
-    for (const p of pairs) {
-      if (usedK.has(p.k) || usedV.has(p.v.id) || !expected.has(p.v.id) || p.score < 0.55) continue;
-      const rival = Math.max(-1, ...pairs.filter((q) => q.k === p.k && q.v.id !== p.v.id).map((q) => q.score));
-      const rivalK = Math.max(-1, ...pairs.filter((q) => q.v.id === p.v.id && q.k !== p.k && !usedK.has(q.k)).map((q) => q.score));
-      if (p.score - rival < 0.05 || p.score - rivalK < 0.05) continue;
-      usedK.add(p.k); usedV.add(p.v.id); n++;
-      m.speakers[p.k] = p.v.name; m.speakerVoice[p.k] = p.v.id; m.voiceScore[p.k] = +p.score.toFixed(2);
-    }
   }
   // best near-miss per unmatched speaker, shown as a hint for tuning
   m.voiceNear = {};
