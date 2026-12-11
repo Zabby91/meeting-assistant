@@ -131,7 +131,7 @@ export function groupTasks(m) {
 // Prompt asking Claude to carry out one task from the list, after checking its understanding with me.
 const WORK_RULES = (many) => [
   `1. First, tell me ${many ? 'briefly, task by task, what you understand each one to be' : 'in two or three sentences what you understand the task to be'} and what the finished result should look like.${many ? ' Say if some tasks belong together or depend on each other, and propose the order to do them in.' : ''}`,
-  '2. Look in the FOR CLAUDE folder. Everything you need for this work (the deck, data, earlier versions, reference files) should be in there. Tell me which files you found and will use. If something you need is not in the FOR CLAUDE folder, say exactly what is missing and ask me for it instead of working around it.',
+  '2. The files you need for this work (the deck, data, earlier versions, reference files) are either in the FOR CLAUDE folder or attached to this message. Check both. Tell me which files you found and will use. If something you need is in neither place, say exactly what is missing and ask me for it instead of working around it.',
   `3. VERY IMPORTANT: ask me questions before doing any of the work. If anything is unclear, or could even potentially be unclear or read in more than one way, ask. Use what you know about this kind of task and the context above: for example the exact wording or numbers wanted, the audience, the source data, the format, the deadline, or which file or slide is meant. ${many ? 'Group the questions by task number, keep' : 'Number the questions, keep'} them specific, and it is better to ask one question too many than to guess.`,
   '4. Wait for my answers. Do not guess and do not start until I have replied.',
   `5. Then do the ${many ? 'tasks one at a time, in the agreed order, and give me for each a result I can use directly. Label each result with its task number' : 'task and give me a result I can use directly'}. List any assumptions you still had to make.`,
@@ -139,7 +139,7 @@ const WORK_RULES = (many) => [
   'About slide numbers: the slide number attached to a task may be wrong. I mark slides on my phone while talking, so the number can lag behind or be off. Do not trust it blindly. Read the slides in the deck and the transcript, and work out from what was actually said which slide needs to change. It is probably the slide mentioned or one close to it, but it might not be. Tell me in step 1 which slide you believe each task is about and why, and if you cannot tell with confidence, ask me.',
   '',
   'Rules for changing a deck or presentation:',
-  '- Never overwrite the original file. Create a new version of the deck (same name with a clear version suffix, for example "v2") and save it in the FOR CLAUDE folder too.',
+  '- Never overwrite the original file. Create a new version of the deck (same name with a clear version suffix, for example "v2") and save it in the FOR CLAUDE folder (also when the original was attached to this message).',
   '- On every slide you change, write in that slide\'s speaker notes what you changed, with three asterisks before and after the description, like this: *** Changed the EMEA revenue figure from 12.4m to 13.1m ***. I search for the asterisks to find these notes and delete them afterwards, so use them only for this.',
   '- Tell me at the end which slides you changed and the name of the new file.',
 ];
@@ -158,7 +158,7 @@ export function buildTaskPrompt(m, task) {
   if (task.slide) {
     L.push(`Slide concerned: slide ${task.slide}${s && s.source !== 'photo' && s.title ? ' — "' + s.title + '"' : ''}`);
     if (s && s.text) L.push('Current text on that slide:', ...s.text.split('\n').filter(Boolean).map((x) => '> ' + x));
-    else L.push('I do not have the slide text here. The deck should be in the FOR CLAUDE folder; if it is not and you need it, ask me for it.');
+    else L.push('I do not have the slide text here. The deck should be in the FOR CLAUDE folder or attached to this message; if it is in neither and you need it, ask me for it.');
     const others = (m.tasks || []).filter((t) => t.slide === task.slide && t.id !== task.id);
     if (others.length) { L.push('Other changes requested on the same slide (for awareness only, do not do them now):', ...others.map((t) => '- ' + t.text)); }
   }
@@ -197,7 +197,7 @@ function meetingSection(m, tasks, first) {
     L.push('', 'Current text on the slides concerned:');
     for (const s of withText) L.push(`Slide ${s.n}:`, ...s.text.split('\n').filter(Boolean).map((x) => '> ' + x));
   }
-  if (nums.length > withText.length) L.push('', 'I do not have the text of every slide here. The deck should be in the FOR CLAUDE folder; if it is not and you need a slide, ask me for it.');
+  if (nums.length > withText.length) L.push('', 'I do not have the text of every slide here. The deck should be in the FOR CLAUDE folder or attached to this message; if it is in neither and you need a slide, ask me for it.');
   // transcript around each task, merged where the windows overlap
   const wins = tasks.filter((t) => t.t !== null && t.t !== undefined).map((t) => [t.t - 45, t.t + 75]).sort((a, b) => a[0] - b[0]);
   const merged = []; for (const w of wins) { const l = merged[merged.length - 1]; if (l && w[0] <= l[1]) l[1] = Math.max(l[1], w[1]); else merged.push([...w]); }

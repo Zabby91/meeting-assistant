@@ -1524,7 +1524,7 @@ const actions = {
     const n = groups.reduce((k, g) => k + g.tasks.length, 0);
     await copy(buildTasksPrompt(groups));
     const pics = groups.some((g) => g.tasks.some((t) => { const s = t.slide ? getSlides(g.m).find((x) => x.n === t.slide) : null; return s && s.img; }));
-    sheet(`<h2>Prompt for ${n} task${n > 1 ? 's' : ''} copied</h2><p class="small dim">Open a new chat in Claude and paste. Claude will first say what it understood and ask you questions before doing the work. Before you paste, check that the deck and any files Claude needs are in the FOR CLAUDE folder.</p>
+    sheet(`<h2>Prompt for ${n} task${n > 1 ? 's' : ''} copied</h2><p class="small dim">Open a new chat in Claude and paste. Claude will first say what it understood and ask you questions before doing the work. Before you paste, check that the deck and any files Claude needs are in the FOR CLAUDE folder, or attach them to the message.</p>
       <a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="primary wide">Open Claude</button></a>
       <button class="wide" data-act="closesheet">Done</button>`);
   },
@@ -1532,7 +1532,7 @@ const actions = {
     const t = S.m.tasks.find((x) => x.id == el.dataset.id); if (!t) return;
     await copy(buildTaskPrompt(S.m, t));
     const s = t.slide ? getSlides(S.m).find((x) => x.n === t.slide) : null;
-    sheet(`<h2>Prompt copied</h2><p class="small dim">Open a new chat in Claude and paste. Claude will first say what it understood and ask you questions before doing the task. Before you paste, check that the deck and any files Claude needs are in the FOR CLAUDE folder.</p>
+    sheet(`<h2>Prompt copied</h2><p class="small dim">Open a new chat in Claude and paste. Claude will first say what it understood and ask you questions before doing the task. Before you paste, check that the deck and any files Claude needs are in the FOR CLAUDE folder, or attach them to the message.</p>
       <a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="primary wide">Open Claude</button></a>
       <button class="wide" data-act="closesheet">Done</button>`);
   },
