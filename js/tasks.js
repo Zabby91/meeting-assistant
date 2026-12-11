@@ -136,9 +136,11 @@ const WORK_RULES = (many) => [
   '4. Wait for my answers. Do not guess and do not start until I have replied.',
   `5. Then do the ${many ? 'tasks one at a time, in the agreed order, and give me for each a result I can use directly. Label each result with its task number' : 'task and give me a result I can use directly'}. List any assumptions you still had to make.`,
   '',
+  'About slide numbers: the slide number attached to a task may be wrong. I mark slides on my phone while talking, so the number can lag behind or be off. Do not trust it blindly. Read the slides in the deck and the transcript, and work out from what was actually said which slide needs to change. It is probably the slide mentioned or one close to it, but it might not be. Tell me in step 1 which slide you believe each task is about and why, and if you cannot tell with confidence, ask me.',
+  '',
   'Rules for changing a deck or presentation:',
   '- Never overwrite the original file. Create a new version of the deck (same name with a clear version suffix, for example "v2") and save it in the FOR CLAUDE folder too.',
-  '- On every slide you change, write in that slide\'s speaker notes what you changed, and put that description between double quotation marks, like this: "Changed the EMEA revenue figure from 12.4m to 13.1m". I use the quotation marks to find these notes and delete them afterwards, so do not put anything else in quotation marks in the notes.',
+  '- On every slide you change, write in that slide\'s speaker notes what you changed, with three asterisks before and after the description, like this: *** Changed the EMEA revenue figure from 12.4m to 13.1m ***. I search for the asterisks to find these notes and delete them afterwards, so use them only for this.',
   '- Tell me at the end which slides you changed and the name of the new file.',
 ];
 export function buildTaskPrompt(m, task) {
