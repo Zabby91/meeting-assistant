@@ -1726,6 +1726,14 @@ $('#file-audio').onchange = async (e) => {
   try {
     await wake.on();
     const tsrp = await importAudioFile(m, f, (s) => toast(s, 120000));
+    // Date the meeting by when it was recorded (stamped inside the file, else the file's date), not by when it was imported.
+    { const now = Date.now(), ok = (t) => t > 14e11 && t < now - 120e3;
+      const t = ok(m.fileCreated) ? m.fileCreated : ok(m.fileModified - m.duration * 1000) ? m.fileModified - m.duration * 1000 : 0;
+      if (t) {
+        const d = new Date(t);
+        if (!m.titleManual && /^Meeting \d/.test(m.title)) m.title = 'Meeting ' + d.toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString([], { timeStyle: 'short' });
+        m.createdAt = t; await db.putMeeting(m);
+      } }
     if (f.size < 400e6) { try { await db.putBlob(`${m.id}/orig`, f); m.origAudio = `${m.id}/orig`; m.origBytes = f.size; await db.putMeeting(m); } catch (e) { console.warn('could not keep original file', e); } }
     render(); ensureAudio(true);
     // A Voice Memos recording carries its own transcript with word timings: use it and skip Whisper.
