@@ -11,7 +11,7 @@ import { transcribeMeeting, resetWorker, asrModel } from './transcribe.js';
 import { detectSpeakers } from './speakers.js';
 import { reviewClips, clipPcm, applyReview, identifySpeakers, rememberSpeaker, enrollSample, MATCH } from './voices.js';
 import { getSlides, hasDeck, importPdf, importPptx, linkSlides } from './slides.js';
-import { buildPrompt, buildTaskPrompt, buildTasksPrompt, parseReply, fmtTime, groupTasks, tasksAsText, buildVerbalePrompt, buildIssuePrompt, issuesFromReply } from './tasks.js';
+import { buildPrompt, buildTaskPrompt, buildTasksPrompt, parseReply, fmtTime, groupTasks, tasksAsText, buildVerbalePrompt, buildIssuePrompt, issuesFromReply, fixParts, buildFixPrompt, parseFixReply } from './tasks.js';
 import { fx } from './fx.js';
 import { sceneHtml } from './scene.js';
 
@@ -23,6 +23,7 @@ const MODELS = [
   ['onnx-community/whisper-tiny', 'Veloce (tiny, ~65 MB)'],
   ['onnx-community/whisper-base', 'Equilibrato (base, ~130 MB)'],
   ['onnx-community/whisper-small', 'Preciso (small, ~250 MB, lento)'],
+  ['onnx-community/whisper-large-v3-turbo', 'Massimo (turbo, ~1 GB, serve il chip grafico)'],
 ];
 const LANGS = [['auto', 'Rileva da solo'], ['english', 'English'], ['italian', 'Italiano'], ['french', 'Français'], ['german', 'Deutsch'], ['spanish', 'Español']];
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -42,6 +43,7 @@ try {
     localStorage.removeItem('crumb');
     let fix = '';
     if (c.voice) { settings.voices = false; fix = 'Ho disattivato il riconoscimento delle voci salvate, che richiede più memoria di quella concessa dal telefono. La trascrizione non cambia.'; }
+    else if (/turbo/.test(c.model || '')) { settings.model = MODELS[2][0]; fix = 'Il modello Massimo è troppo pesante per questo telefono: sono passato a Preciso.'; }
     else if (c.gpu) { settings.gpu = false; fix = 'Ho impostato il Processore su Compatibilità.'; }
     else if (c.threads > 1) { settings.coi = false; fix = 'Ho impostato la Velocità su Un solo core.'; }
     else if (settings.model !== MODELS[0][0]) { settings.model = MODELS[0][0]; fix = 'Sono passato al modello Veloce, che usa meno memoria.'; }
@@ -788,7 +790,9 @@ function tabTranscript() {
       ${mine.map((t) => `<button class="taskchip" data-act="tab" data-tab="tasks"><i>✓</i>${esc(t.text)}</button>`).join('')}</div></div>`;
     return h;
   }).join('');
-  return sw + `${S.job ? jobHtml() : ''}<p class="small dim">Tocca una frase per riascoltarla. Tocca un nome per cambiarlo.</p>` + out;
+  const fixed = segs.some((s) => s.raw !== undefined) || !!(m.dropped || []).length;
+  const fixBar = S.job ? '' : `<div class="fixbar"><button class="atc ink" data-act="fixtext">✦ ${fixed ? 'Sistema di nuovo con Claude' : 'Errori nel testo? Sistemalo con Claude'}</button>${fixed ? `<button class="atc" data-act="fixundo">Torna al testo originale</button>` : ''}</div>`;
+  return sw + `${S.job ? jobHtml() : ''}${fixBar}<p class="small dim">Tocca una frase per riascoltarla. Tocca un nome per cambiarlo.</p>` + out;
 }
 
 function slideThumb(s, cls = '') {
@@ -1403,13 +1407,53 @@ const actions = {
     if (t.length < 20) return toast('Incolla qui la risposta di Claude');
     S.m.verbale = t; await save(); toast('Verbale salvato'); render(); window.scrollTo(0, 0);
   },
+  fixtext() {
+    const parts = fixParts(S.m), n = parts.length;
+    const done = (p) => p.every((x) => x.raw !== undefined);
+    const copyBtns = n === 1 ? `<button class="primary wide" data-act="fixcopy" data-p="0">Copia</button>`
+      : `<p class="small dim">Riunione lunga: ${n} parti. Una alla volta, ognuna in una chat nuova.</p>` + parts.map((p, i) => `<button class="${done(p) ? '' : 'primary '}wide" data-act="fixcopy" data-p="${i}">${done(p) ? '✓ ' : ''}Copia parte ${i + 1}</button>`).join('');
+    sheet(`<h2>Sistema il testo</h2><p class="small dim">Claude corregge le parole capite male (nomi, numeri, termini legali) e chi parla. Gli orari restano uguali.</p>
+      <div class="steps3"><div class="step"><span class="num">1</span><div class="grow"><b>Copia il testo</b>${copyBtns}</div></div>
+      <div class="step"><span class="num">2</span><div class="grow"><b>Incollalo in Claude e invia</b><a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="wide">Apri Claude</button></a></div></div>
+      <div class="step"><span class="num">3</span><div class="grow"><b>Copia la risposta e incollala qui</b><textarea id="fixreply" placeholder="Risposta di Claude"></textarea>
+        <div class="row"><button data-act="fixpaste">Incolla</button><button class="primary grow" data-act="fixsave">Fatto</button></div></div></div></div>`);
+  },
+  async fixcopy(el) { const n = fixParts(S.m).length; await copy(buildFixPrompt(S.m, +el.dataset.p, n)); },
+  async fixpaste() { try { $('#fixreply').value = await navigator.clipboard.readText(); } catch { toast('Tieni premuto nel riquadro e scegli Incolla'); } },
+  async fixsave() {
+    const map = parseFixReply($('#fixreply').value);
+    const m = S.m; let n = 0, moved = 0, gone = 0;
+    for (const s of m.segments || []) {
+      const r = map.get(s.id); if (!r) continue;
+      if (s.raw === undefined) { s.raw = s.text; s.rawSpk = s.spk; }
+      if (/^\[\s*[—–-]\s*\]$/.test(r.text)) { s.drop = true; gone++; } else { s.text = r.text; delete s.drop; }
+      if (r.spk !== null && r.spk >= 0 && r.spk < 30 && r.spk !== s.spk) { s.spk = r.spk; s.spkManual = true; moved++; }
+      n++;
+    }
+    if (!n) return toast('Non trovo le righe. Incolla tutta la risposta di Claude');
+    // lines Claude marked as invented on silence leave the transcript (kept in s.raw for undo)
+    if (gone) { m.dropped = [...(m.dropped || []), ...m.segments.filter((s) => s.drop)]; m.segments = m.segments.filter((s) => !s.drop); }
+    m.speakers = m.speakers || {};
+    for (const s of m.segments) if (!m.speakers[s.spk]) m.speakers[s.spk] = 'Persona ' + (s.spk + 1);
+    await save(); closeSheet(); render();
+    const left = fixParts(S.m).filter((p) => !p.every((x) => x.raw !== undefined)).length;
+    const extra = (moved ? ` · ${moved} ${moved === 1 ? 'cambio' : 'cambi'} di persona` : '') + (gone ? ` · ${gone} ${gone === 1 ? 'riga inventata tolta' : 'righe inventate tolte'}` : '');
+    toast((left ? `${n} frasi sistemate. Manca ancora ${left === 1 ? 'una parte' : left + ' parti'}` : `${n} frasi sistemate`) + extra, 4000);
+  },
+  async fixundo() {
+    if (!confirm('Tornare al testo originale, senza le correzioni di Claude?')) return;
+    const m = S.m;
+    if (m.dropped) { m.segments = [...m.segments, ...m.dropped].sort((a, b) => a.start - b.start); delete m.dropped; }
+    for (const s of m.segments || []) { delete s.drop; if (s.raw !== undefined) { s.text = s.raw; delete s.raw; if (s.rawSpk !== undefined) { s.spk = s.rawSpk; delete s.rawSpk; } } }
+    await save(); render();
+  },
   async copyverbale() { await copy(S.m.verbale || ''); },
   async redoverbale() { if (!confirm('Rifare il verbale?')) return; delete S.m.verbale; await save(); render(); },
   async copysummary() { await copy((S.m.summary || []).join('\n')); },
   async kind(el) { const k = el.dataset.k; S.m.kind = S.m.kind === k ? null : k; await save(); render(); },
   async install() { const p = installPrompt; if (!p) return; installPrompt = null; p.prompt(); try { await p.userChoice; } catch {} render(); },
   pastetranscript() {
-    sheet(`<h2>Incolla il testo</h2><p class="small dim">${ANDROID ? 'Per esempio dall\'app registratore: apri la registrazione, mostra la trascrizione e copia il testo (oppure condividila direttamente con Notaio).' : 'Per esempio da Memo Vocali: apri la registrazione, tocca •••, Mostra trascrizione, poi Copia trascrizione.'} Se nel testo non ci sono orari, ogni riga riceve un orario approssimativo.</p>
+    sheet(`<h2>Incolla il testo</h2><p class="small dim">${ANDROID ? 'Per esempio dal Registratore Samsung: apri la registrazione, mostra la trascrizione e condividila con Notaio (o copiala e incollala qui). Chi parla viene tenuto.' : 'Per esempio da Memo Vocali: apri la registrazione, tocca •••, Mostra trascrizione, poi Copia trascrizione.'} Se nel testo non ci sono orari, ogni riga riceve un orario approssimativo.</p>
       <textarea id="pasted" placeholder="Incolla il testo della trascrizione"></textarea>
       <div class="row"><button data-act="pastetranscript1">Incolla</button><button class="primary grow" data-act="pastetranscript2">Usa questo testo</button></div>`);
   },
@@ -1420,9 +1464,10 @@ const actions = {
     const r = await alignPastedText(m, txt);
     if (!r.segments.length) return toast('Non riesco a leggere questo testo', 4000);
     if (S.job && S.job.id === m.id) { S.job.stop = true; resetWorker('stopped'); }
-    m.segments = r.segments; m.transcribedSamples = m.samples; m.transcriptSource = 'pasted'; m.approxTimes = r.approx; m.speakers = {}; m.lastError = null;
+    m.segments = r.segments; m.transcribedSamples = m.samples; m.transcriptSource = r.labeled ? 'recorder' : 'pasted'; m.approxTimes = r.approx; m.speakers = { ...(r.names || {}) }; m.lastError = null;
+    if (r.labeled) for (const x of r.segments) if (!m.speakers[x.spk]) m.speakers[x.spk] = 'Persona ' + (x.spk + 1);
     await db.putMeeting(m);
-    toast(`${r.segments.length} righe aggiunte. Riconosco chi parla…`, 4000);
+    toast(r.labeled ? `${r.segments.length} righe aggiunte, con chi parla` : `${r.segments.length} righe aggiunte. Riconosco chi parla…`, 4000);
     setTimeout(() => processMeeting(), S.job ? 600 : 0);
   },
   stopjob() { wake.off(); if (S.job) { S.job.stop = true; resetWorker('stopped'); toast('In pausa. Tocca Trascrivi per continuare da qui.'); } },
@@ -1746,6 +1791,8 @@ document.addEventListener('change', (e) => {
   if (e.target.dataset?.syncaudio) return actions.syncaudio(e.target);
   const k = e.target.dataset?.set; if (!k) return;
   settings[k] = e.target.type === 'checkbox' ? e.target.checked : k === 'neural' || k === 'gpu' || k === 'coi' || k === 'voices' ? e.target.value === '1' : e.target.value; saveSettings();
+  // the large model needs the graphics chip: switch it on, and warn on iPhone where memory is tight
+  if (k === 'model' && /turbo/.test(e.target.value)) { if (!settings.gpu) { settings.gpu = true; saveSettings(); } toast(IOS ? 'Su iPhone potrebbe chiudersi: se succede torno a Preciso da solo' : 'Scarica circa 1 GB la prima volta: meglio col Wi-Fi', 4000); }
   if (e.target.classList.contains('mpick')) homeMenu('settings');
   if (k === 'coi') registerSW(true);
 });

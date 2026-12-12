@@ -852,3 +852,6 @@ body button.pact[data-act="delete"] { margin-top:18px!important; border-top:1px 
 body .attime > button, body .tlt button { color:#A9C8E6!important }
 body .attime > button { width:auto!important; padding:4px 7px!important; margin-top:9px!important; border-radius:8px!important; flex:none }
 body button.pact[data-act="delete"] .pai, body button.pact[data-act="taskdel"] .pai, body button.pact[data-act="voicedel"] .pai, body button.pact[data-act="snapdel"] .pai, body button.pact[data-act="orphandel"] .pai, body button.pact[data-act="modeldel"] .pai, body button.pact[data-act="slim"] .pai, body button.pact[data-act="slimask"] .pai, body button.pact[data-act="slimdo"] .pai, body button.pact[data-act="syncoff"] .pai { color:#E4676F!important }
+/* "Sistema con Claude" bar above the transcript */
+.fixbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.fixbar .atc { font-size: 15px; padding: 9px 14px; }

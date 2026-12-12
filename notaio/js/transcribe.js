@@ -40,7 +40,7 @@ export function resetWorker(reason = 'stopped') {
 }
 
 // English-only meetings use Whisper's English-only variants, which are clearly more accurate at the same size.
-export const asrModel = (st) => (st.language === 'english' && !st.model.endsWith('.en') ? st.model + '.en' : st.model);
+export const asrModel = (st) => (st.language === 'english' && !st.model.endsWith('.en') && !/large|turbo/.test(st.model) ? st.model + '.en' : st.model);
 
 const WINDOW_S = 30; // one Whisper pass per window: frequent progress, and no overlap to compute twice
 
@@ -151,7 +151,9 @@ export async function transcribeMeeting(m, settings, onStatus, shouldStop = () =
       } finally { clearTimeout(timer); }
     }
     const lastKey = m.segments.length ? key(m.segments[m.segments.length - 1].text) : '';
-    for (const s of dropLoops(segs.filter((x) => !isJunk(x.text)))) {
+    // a lone "Ciao!" or "Grazie." in a window that is almost all silence is the model inventing, not a person talking
+    const lone = (t) => sp.speech < 4 && /^(ciao|grazie|grazie mille|ok|okay|sì|si|bene|ecco|thank you|thanks|bye)( a tutti)?$/.test(key(t));
+    for (const s of dropLoops(segs.filter((x) => !isJunk(x.text) && !lone(x.text)))) {
       const start = pos / SR + toReal(sp.pieces, s.start), end = Math.min(pos / SR + toReal(sp.pieces, s.end), (pos + n) / SR);
       if (end - start < 0.05) continue;
       const prev = m.segments[m.segments.length - 1];
@@ -173,5 +175,5 @@ function isJunk(t) {
   const s = t.trim().toLowerCase();
   if (!s || /^[\s.\-–…!?,]*$/.test(s)) return true;
   if (/^\[.*\]$|^\(.*\)$/.test(s)) return true; // [BLANK_AUDIO], (music)
-  return /^(thanks for watching|thank you for watching|sottotitoli (creati|e revisione)|subtitles by)/.test(s);
+  return /^(thanks for watching|thank you for watching|sottotitoli (creati|e revisione|a cura)|subtitles by|grazie per la visione|grazie per l'attenzione e alla prossima|iscriviti al canale)/.test(s) || /amara\.org/.test(s);
 }

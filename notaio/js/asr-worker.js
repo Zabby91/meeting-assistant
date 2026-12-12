@@ -5,6 +5,7 @@ env.allowLocalModels = false;
 const THREADS = self.crossOriginIsolated ? Math.max(1, Math.min(4, (self.navigator?.hardwareConcurrency || 2) - 1)) : 1;
 try { env.backends.onnx.wasm.numThreads = THREADS; } catch {}
 
+const BIG = /large|turbo/;
 let asr = null, asrKey = '', asrGpu = false;
 let sv = null;
 
@@ -31,14 +32,16 @@ async function loadAsr(id, model, preferGpu) {
   if (preferGpu && self.navigator?.gpu) {
     try {
       post({ id, type: 'stage', stage: 'loading the speech model on the graphics chip' });
-      asr = await tryLoad('webgpu', { encoder_model: 'fp32', decoder_model_merged: 'q4' });
+      // the large model only fits in half precision; phones without f16 shaders get the 4-bit encoder
+      let f16 = false; try { f16 = !!(await self.navigator.gpu.requestAdapter())?.features.has('shader-f16'); } catch {}
+      asr = await tryLoad('webgpu', BIG.test(model) ? { encoder_model: f16 ? 'fp16' : 'q4', decoder_model_merged: 'q4' } : { encoder_model: 'fp32', decoder_model_merged: 'q4' });
       asrKey = key; asrGpu = true; post({ id, type: 'device', device: 'webgpu' });
       return asr;
     } catch (e) { post({ id, type: 'note', text: 'WebGPU not usable, falling back to CPU: ' + e.message }); }
   }
   post({ id, type: 'stage', stage: 'loading the speech model (compatibility mode)', threads: THREADS });
   // full-precision encoder: the fully quantized one mishears noticeably more. Only the large model stays quantized, for memory.
-  asr = await tryLoad('wasm', /small/.test(model) ? 'q8' : { encoder_model: 'fp32', decoder_model_merged: 'q8' });
+  asr = await tryLoad('wasm', BIG.test(model) ? 'q4' : /small/.test(model) ? 'q8' : { encoder_model: 'fp32', decoder_model_merged: 'q8' });
   asrKey = key; asrGpu = false; post({ id, type: 'device', device: 'wasm' });
   return asr;
 }
