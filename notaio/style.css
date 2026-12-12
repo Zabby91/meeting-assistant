@@ -620,16 +620,16 @@ body.night .home .stat { background: rgba(255,255,255,.08); }
 .sunpath text { paint-order: stroke; stroke: rgba(255,255,255,.7); stroke-width: 3px; }
 .home.night .sunpath text, body.night .sunpath text { stroke: none; }
 .scene .ground, .scene .water, .scene .road, .scene .rail { left: -80px !important; right: -80px !important; }
-.scene .ground { background: #CDEBD6; }
+.scene .ground { background: #5A2A2F; }
 .scene.night .scene-in { top: -10px; }
 @keyframes sc-dr { from { transform: translateX(-130px); } to { transform: translateX(400px); } }
 @keyframes sc-drr { from { transform: translateX(400px); } to { transform: translateX(-160px); } }
 .scene .a{position:absolute;display:block;line-height:0}
-.scene .ground{position:absolute;left:0;right:0;bottom:0;height:4px;background:#BFE3CB}
-.scene .rail{position:absolute;left:0;right:0;bottom:6px;height:2px;background:#C9A67A}
-.scene .road{position:absolute;left:0;right:0;bottom:4px;height:6px;background:#D3D7DF}
-.scene .water{position:absolute;left:0;right:0;bottom:0;height:22px;background:#9DB8F2;overflow:hidden}
-.scene .water b{position:absolute;left:-20px;right:-20px;top:-4px;height:8px;background:radial-gradient(circle at 10px 0,transparent 7px,#9DB8F2 7.5px) 0 0/20px 8px repeat-x;animation:sc-wave 3s linear infinite}
+.scene .ground{position:absolute;left:0;right:0;bottom:0;height:4px;background:#5A2A2F}
+.scene .rail{position:absolute;left:0;right:0;bottom:6px;height:2px;background:#A8894E}
+.scene .road{position:absolute;left:0;right:0;bottom:4px;height:6px;background:#EBD3CF}
+.scene .water{position:absolute;left:0;right:0;bottom:0;height:22px;background:#E79A9F;overflow:hidden}
+.scene .water b{position:absolute;left:-20px;right:-20px;top:-4px;height:8px;background:radial-gradient(circle at 10px 0,transparent 7px,#E79A9F 7.5px) 0 0/20px 8px repeat-x;animation:sc-wave 3s linear infinite}
 .scene .hill{position:absolute;bottom:0;height:56px;border-radius:50% 50% 0 0}
 .scene .dr{animation:sc-dr var(--d) linear infinite}
 .scene .drr{animation:sc-drr var(--d) linear infinite}
@@ -662,48 +662,48 @@ body.night .home .stat { background: rgba(255,255,255,.08); }
 .scene .prop{transform-box:fill-box;transform-origin:center;animation:sc-rotor .2s linear infinite}
 .scene .tail{transform-box:fill-box;transform-origin:0 0;animation:sc-sway 1.6s ease-in-out infinite}
 .scene .blink{transform-box:fill-box;transform-origin:center;animation:sc-blink 4s infinite} @keyframes sc-blink{0%,92%,100%{transform:scaleY(1)}.scene 96%{transform:scaleY(.1)}}
-.scene .lit{animation:sc-lit 6s infinite}.scene .lit.d2{animation-delay:-3s} @keyframes sc-lit{0%,40%{fill:#9DB8F2}.scene 50%,.scene 90%{fill:#FFE07A}}
+.scene .lit{animation:sc-lit 6s infinite}.scene .lit.d2{animation-delay:-3s} @keyframes sc-lit{0%,40%{fill:#E79A9F}.scene 50%,.scene 90%{fill:#E7CF94}}
 .scene .flag{display:block;transform-origin:0 0;animation:sc-sway 2s ease-in-out infinite}
-.scene .trail{display:block;width:70px;height:3px;border-radius:2px;background:linear-gradient(90deg,rgba(255,255,255,0),#fff)}
-.scene .drr .trail{order:2;background:linear-gradient(270deg,rgba(255,255,255,0),#fff)}.scene .drr > span{flex-direction:row}
+.scene .trail{display:block;width:70px;height:3px;border-radius:2px;background:linear-gradient(90deg,rgba(255,255,255,0),#E9E4DA)}
+.scene .drr .trail{order:2;background:linear-gradient(270deg,rgba(255,255,255,0),#E9E4DA)}.scene .drr > span{flex-direction:row}
 .scene .drr span[style*="display:flex"]{flex-direction:row-reverse}
-.scene .banner{display:block;background: var(--surf);border:1.5px solid #FF8A7A;color:#E8735A;font-size:10px;font-weight:700;line-height:1;padding:4px 8px;border-radius:3px;white-space:nowrap}
+.scene .banner{display:block;background: var(--surf);border:1.5px solid #E4676F;color:#C8202E;font-size:10px;font-weight:700;line-height:1;padding:4px 8px;border-radius:3px;white-space:nowrap}
 .scene .streak{display:block;height:6px;border-radius:3px;background:rgba(255,255,255,.9)}
 .scene .smoke{position:absolute;width:10px;height:20px}.scene .smoke i{position:absolute;left:0;top:0;width:8px;height:8px;border-radius:50%;background: var(--surf);opacity:0;animation:sc-smoke 3s ease-out infinite}
 .scene .smoke.big i{width:14px;height:14px}.scene .smoke i:nth-child(2){animation-delay:-1s}.scene .smoke i:nth-child(3){animation-delay:-2s}
 @keyframes sc-smoke{0%{opacity:.9;transform:translate(0,0) scale(.6)}100%{opacity:0;transform:translate(6px,-26px) scale(1.6)}}
-.scene .spout{position:absolute;left:14px;top:-14px;width:10px;height:16px}.scene .spout i{position:absolute;left:3px;bottom:0;width:4px;height:4px;border-radius:50%;background:#E9F0FF;animation:sc-spout 2.4s ease-out infinite}
+.scene .spout{position:absolute;left:14px;top:-14px;width:10px;height:16px}.scene .spout i{position:absolute;left:3px;bottom:0;width:4px;height:4px;border-radius:50%;background:#E9E4DA;animation:sc-spout 2.4s ease-out infinite}
 .scene .spout i:nth-child(2){animation-delay:-.8s}.scene .spout i:nth-child(3){animation-delay:-1.6s}
 @keyframes sc-spout{0%{transform:translate(0,0);opacity:1}100%{transform:translate(var(--x,0),-18px);opacity:0}} .spout i:nth-child(1){--x:-6px} .spout i:nth-child(3){--x:6px}
 .scene .beam{position:absolute;left:15px;top:12px;width:120px;height:18px;margin-top:-9px;transform-origin:0 50%;background:linear-gradient(90deg,rgba(255,224,122,.7),rgba(255,224,122,0));clip-path:polygon(0 40%,100% 0,100% 100%,0 60%);animation:sc-beam 6s linear infinite}
 @keyframes sc-beam{0%{transform:rotate(-30deg) scaleX(1)}25%{transform:rotate(0) scaleX(.2)}50%{transform:rotate(30deg) scaleX(1)}75%{transform:rotate(0) scaleX(.2)}100%{transform:rotate(-30deg) scaleX(1)}}
-.scene .glowdot{position:absolute;left:9px;top:6px;width:12px;height:12px;border-radius:50%;background:#FFE07A;box-shadow:0 0 14px 6px rgba(255,224,122,.8);animation:sc-tw 2s ease-in-out infinite}
-.scene .star{display:block;width:3px;height:3px;border-radius:50%;background:#FFF6D6;box-shadow:0 0 6px #FFF6D6;animation:sc-tw 3s ease-in-out infinite}
-.scene .shoot{display:block;width:60px;height:2px;border-radius:2px;background:linear-gradient(90deg,rgba(255,255,255,0),#fff);animation:sc-shoot 7s ease-in infinite;opacity:0}
+.scene .glowdot{position:absolute;left:9px;top:6px;width:12px;height:12px;border-radius:50%;background:#E7CF94;box-shadow:0 0 14px 6px rgba(255,224,122,.8);animation:sc-tw 2s ease-in-out infinite}
+.scene .star{display:block;width:3px;height:3px;border-radius:50%;background:#E7CF94;box-shadow:0 0 6px #E7CF94;animation:sc-tw 3s ease-in-out infinite}
+.scene .shoot{display:block;width:60px;height:2px;border-radius:2px;background:linear-gradient(90deg,rgba(255,255,255,0),#E9E4DA);animation:sc-shoot 7s ease-in infinite;opacity:0}
 @keyframes sc-shoot{0%,80%{opacity:0;transform:translate(40px,10px) rotate(20deg)}85%{opacity:1}95%,100%{opacity:0;transform:translate(220px,70px) rotate(20deg)}}
-.scene .drop{display:block;width:2px;height:8px;border-radius:2px;background:#7C9DEB;animation:sc-drop 1.35s linear infinite}
+.scene .drop{display:block;width:2px;height:8px;border-radius:2px;background:#E4676F;animation:sc-drop 1.35s linear infinite}
 @keyframes sc-drop{from{transform:translateY(0);opacity:1}to{transform:translateY(70px);opacity:0}}
-.scene .snow{display:block;width:6px;height:6px;border-radius:50%;background: var(--surf);box-shadow:0 0 0 1px #E3E8F2;animation:sc-snow 6s linear infinite}
+.scene .snow{display:block;width:6px;height:6px;border-radius:50%;background: var(--surf);box-shadow:0 0 0 1px #EBD3CF;animation:sc-snow 6s linear infinite}
 @keyframes sc-snow{0%{transform:translate(0,-10px)}50%{transform:translate(14px,60px)}100%{transform:translate(0,130px)}}
-.scene .wind{display:block;width:70px;height:2px;border-radius:2px;background:linear-gradient(90deg,rgba(255,255,255,0),#fff,rgba(255,255,255,0));animation:sc-wind 3.6s ease-in-out infinite;opacity:0}
+.scene .wind{display:block;width:70px;height:2px;border-radius:2px;background:linear-gradient(90deg,rgba(255,255,255,0),#E9E4DA,rgba(255,255,255,0));animation:sc-wind 3.6s ease-in-out infinite;opacity:0}
 @keyframes sc-wind{0%{opacity:0;transform:translateX(-40px)}40%{opacity:1}100%{opacity:0;transform:translateX(80px)}}
 @keyframes sc-wave{to{transform:translateX(20px)}}
 .scene .gull{position:relative;display:block;width:24px;height:10px;animation:sc-bob 2.6s ease-in-out infinite}
-.scene .gull i{position:absolute;top:2px;width:12px;height:8px;border-top:2px solid #34363C;border-radius:50% 50% 0 0}
+.scene .gull i{position:absolute;top:2px;width:12px;height:8px;border-top:2px solid #BDB7AC;border-radius:50% 50% 0 0}
 .scene .gull .wl{left:0;transform-origin:100% 100%;animation:sc-wl .9s ease-in-out infinite}.scene .gull .wr{right:0;transform-origin:0 100%;animation:sc-wr .9s ease-in-out infinite}
 @keyframes sc-wl{50%{transform:rotate(18deg)}} @keyframes sc-wr{50%{transform:rotate(-18deg)}}
 .scene .cute{position:relative;display:block;width:26px;height:20px}
-.scene .cute .body{position:absolute;left:2px;top:3px;width:20px;height:16px;border-radius:50%;background:#7C9DEB}
-.scene .cute .wing{position:absolute;left:6px;top:8px;width:10px;height:7px;border-radius:50% 50% 50% 50%;background:#1F55D6;transform-origin:80% 20%;animation:sc-flut .3s ease-in-out infinite alternate}
-.scene .cute .eye{position:absolute;left:15px;top:7px;width:3px;height:3px;border-radius:50%;background:#1D1F24}
-.scene .cute .beak{position:absolute;left:21px;top:9px;border-left:5px solid #F7B32B;border-top:2.5px solid transparent;border-bottom:2.5px solid transparent}
+.scene .cute .body{position:absolute;left:2px;top:3px;width:20px;height:16px;border-radius:50%;background:#E4676F}
+.scene .cute .wing{position:absolute;left:6px;top:8px;width:10px;height:7px;border-radius:50% 50% 50% 50%;background:#C8202E;transform-origin:80% 20%;animation:sc-flut .3s ease-in-out infinite alternate}
+.scene .cute .eye{position:absolute;left:15px;top:7px;width:3px;height:3px;border-radius:50%;background:#BDB7AC}
+.scene .cute .beak{position:absolute;left:21px;top:9px;border-left:5px solid #C9A24B;border-top:2.5px solid transparent;border-bottom:2.5px solid transparent}
 @keyframes sc-flut{from{transform:rotate(-10deg)}to{transform:rotate(20deg)}}
 .scene .bfly{position:relative;display:block;width:20px;height:16px}
 .scene .bfly i{position:absolute;border-radius:50%}
 .scene .bfly .bl,.scene .bfly .br{top:0;width:9px;height:9px}.scene .bfly .bl2,.scene .bfly .br2{top:8px;width:7px;height:7px}
 .scene .bfly .bl,.scene .bfly .bl2{right:10px;transform-origin:100% 50%;animation:sc-bw .25s ease-in-out infinite alternate}.scene .bfly .bl2{right:10px}
 .scene .bfly .br,.scene .bfly .br2{left:10px;transform-origin:0 50%;animation:sc-bw .25s ease-in-out infinite alternate}
-.scene .bfly .bb{left:9px;top:2px;width:2px;height:12px;border-radius:1px;background:#34363C}
+.scene .bfly .bb{left:9px;top:2px;width:2px;height:12px;border-radius:1px;background:#BDB7AC}
 @keyframes sc-bw{from{transform:scaleX(1)}to{transform:scaleX(.35)}}
 .scene .bee .wing{transform-box:fill-box;transform-origin:50% 100%;animation:sc-bw .08s linear infinite alternate}
 .scene .drr .bfly,.scene .drr .gull{transform:scaleX(-1)}
@@ -792,3 +792,34 @@ input[type=range] { accent-color: var(--acc-t); }
   #sheet-body { max-width: 640px; margin-left: auto; margin-right: auto; left: 0; right: 0; }
 }
 @media (max-width: 359px) { .tabs.t5 button { font-size: 12px; padding: 9px 3px; } }
+
+/* ---- Home header "Giornata" (Francesco's pick, 2026-12-12): the main app's sun path in ZNR colours. The day runs 8:00 to 19:00.
+   The sky is a stack of dark brand gradients that cross-fade with the hour (opacity only); text stays ivory all day. ---- */
+.page.home { position: relative; isolation: isolate; display: flow-root; }
+.skyl { position: absolute; z-index: -1; left: 50%; width: 100vw; margin-left: -50vw; top: calc(-1 * var(--sat)); height: calc(600px + var(--sat)); pointer-events: none; }
+.skyl i { position: absolute; inset: 0; opacity: 0; }
+.home .datelab { color: rgba(233,228,218,.82); }
+.home h1.greet { font-size: 31px; line-height: 1.1; } .home h1.greet em { color: #E7CF94; }
+.home .sqbtn { border-color: rgba(233,228,218,.3); }
+.home .nextcard { border-color: rgba(233,228,218,.22); }
+.sunpath { touch-action: pan-y; cursor: grab; -webkit-user-select: none; user-select: none; }
+.sunpath.drag { cursor: grabbing; }
+.sunpath .arc { stroke: rgba(233,228,218,.45); }
+.sunpath button.md { position: absolute; z-index: 1; width: 12px; height: 12px; margin: -6px 0 0 -6px; padding: 0; border-radius: 50%; background: #141516; border: 2px solid #E9E4DA; }
+.sunpath button.md.done { background: #E9E4DA; }
+.sunpath button.md::after { content: ''; position: absolute; inset: -14px; }
+.sunpath .hl { position: absolute; z-index: 1; top: 122px; transform: translateX(-50%); font: 500 10px/1 Raleway, sans-serif; color: rgba(233,228,218,.65); }
+.sunpath .orb { left: 0; top: 0; z-index: 2; }
+.sunpath .sun { background: #E7CF94; box-shadow: 0 0 0 8px rgba(231,207,148,.22), 0 0 34px 10px rgba(231,207,148,.18); transition: opacity .4s; }
+.sunpath .sun i { border-color: rgba(231,207,148,.6); }
+.sunpath.nosun .sun { opacity: 0; }
+.sunpath .tip { position: absolute; left: 0; top: -30px; z-index: 3; font: 600 12px/1 Raleway, sans-serif; color: #141516; background: #E9E4DA; border-radius: 8px; padding: 6px 9px; white-space: nowrap; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.sunpath.drag .tip { opacity: 1; }
+.sunpath .scene { opacity: .92; }
+.scene .ground { background: #4A2A2E !important; }
+.scene .water { background: #5A2A2F !important; }
+.scene .water b { background: radial-gradient(circle at 10px 0, transparent 7px, #5A2A2F 7.5px) 0 0/20px 8px repeat-x !important; }
+.scene .road { background: #3A3C40 !important; } .scene .rail { background: #7D6638 !important; }
+.sunlegend { font-size: 12px; font-weight: 500; color: var(--dim); margin: 2px 0 0; }
+.sunlegend b { color: var(--txt); font-weight: 600; }
+@media (min-width: 600px) { .skyl { width: calc(100vw / 1.18); margin-left: calc(-50vw / 1.18); } }

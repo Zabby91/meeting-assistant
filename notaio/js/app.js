@@ -215,7 +215,7 @@ function render() {
   const live = S.view === 'meeting' && !!S.rec && S.tab === 'record';
   document.body.classList.toggle('live', live);
   if (S.view !== 'home') { document.body.classList.remove('night'); document.body.style.background = ''; document.documentElement.style.background = ''; }
-  const tc = $('meta[name=theme-color]'); if (tc) tc.content = live ? '#1F55D6' : S.view === 'home' && isNight() ? '#14204A' : '#FFFFFF';
+  const tc = $('meta[name=theme-color]'); if (tc) tc.content = live ? '#0B0B0C' : '#141516';
   if (S.view === 'home') return renderHome();
   sipOff = true; // the opening is only for arriving on Home
   if (S.view === 'alltasks') return renderAllTasks();
@@ -246,12 +246,14 @@ async function renderHome() {
   const next = planned.filter((m) => m.when && new Date(m.when).getTime() > Date.now() - 36e5).sort((x, y) => new Date(x.when) - new Date(y.when))[0] || planned[0];
   const nextCard = next ? `<button class="nextcard" data-act="open" data-id="${next.id}"><span class="lab">${next.when ? 'Prossima · ' + new Date(next.when).toLocaleString('it-IT', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : 'Da registrare'}</span><b>${esc(next.title)}</b><span class="sub">${[next.kind || '', (next.attendees || []).length ? `${next.attendees.length} ${next.attendees.length === 1 ? 'persona' : 'persone'}` : '', hasDeck(next) ? 'documento caricato' : ''].filter(Boolean).join(' · ') || 'Pronta da registrare'}</span></button>` : '';
   const recent = S.list.filter((m) => m !== next).slice(0, 5);
+  const meName = ((await db.listVoices().catch(() => [])).find((v) => v.me) || {}).name;
+  if (S.view !== 'home') return;
   if (!sipStart && !sipOff) sipStart = performance.now();
   const sipT = sipOff ? 1e9 : performance.now() - sipStart, sip = sipT < 2800;
   app.innerHTML = `<div class="page home${sip ? ' sip' : ''}"${sip ? ` style="--sip-t:-${(sipT / 1000).toFixed(2)}s"` : ''}>
-    <div class="homebar"><img class="brandlogo" data-act="logonod" src="icons/znr-logo.png" alt="ZNR Notai" width="96" height="48"><button class="iconbtn sqbtn" data-act="homemenu" aria-label="Menu: voci e impostazioni">${ICON.dots}</button></div>
+    ${skyLayers()}<div class="homebar"><img class="brandlogo" data-act="logonod" src="icons/znr-logo.png" alt="ZNR Notai" width="96" height="48"><button class="iconbtn sqbtn" data-act="homemenu" aria-label="Menu: voci e impostazioni">${ICON.dots}</button></div>
     <div class="lab datelab">${esc(dateLbl)}</div>
-    <h1>Le tue<br><em>riunioni</em></h1>
+    ${dayHeader(S.list, meName)}
     ${crashNote ? `<div class="warn">${esc(crashNote)}</div>` : ''}
     ${standalone ? '' : ANDROID
       ? (installPrompt ? `<div class="warn">Installa l'app per usarla al meglio, poi aprila dalla sua icona.<br><button class="primary" style="margin-top:10px" data-act="install">Installa l'app</button></div>`
@@ -269,10 +271,11 @@ async function renderHome() {
     ${S.list.length > 5 ? `<button class="wide" data-act="allmeetings">Vedi tutte le ${S.list.length} riunioni</button>` : ''}
     <div class="micdock"><button class="micbig" data-act="new" aria-label="Inizia a registrare">${ICON.mic}</button></div></div>`;
   if (sip) { // where the logo starts: the middle of the screen, whatever its size (closed or open Fold)
-    const bar = $('.homebar'), logo = $('.brandlogo'), r = bar.getBoundingClientRect();
-    logo.style.setProperty('--dx', (innerWidth / 2 - (r.left + logo.offsetWidth / 2)).toFixed(0) + 'px');
-    logo.style.setProperty('--dy', (innerHeight * .42 - (r.top + r.height / 2)).toFixed(0) + 'px');
+    const bar = $('.homebar'), logo = $('.brandlogo'), r = bar.getBoundingClientRect(), z = r.width / bar.offsetWidth || 1; // z: the open Fold shows the app enlarged
+    logo.style.setProperty('--dx', ((innerWidth / 2 - r.left) / z - logo.offsetWidth / 2).toFixed(0) + 'px');
+    logo.style.setProperty('--dy', ((innerHeight * .42 - r.top) / z - bar.offsetHeight / 2).toFixed(0) + 'px');
   }
+  dayStart(sipT);
 }
 
 // The four-dot menu on Home: Voices and Settings live here.
@@ -386,35 +389,79 @@ function paintSky() {
   document.body.style.background = ''; document.documentElement.style.background = '';
   const tc = $('meta[name=theme-color]'); if (tc) tc.content = '#141516';
 }
-function sunPath(list) {
-  const now = new Date(), h = now.getHours() + now.getMinutes() / 60, night = isNight();
-  const P = (u) => { u = Math.max(0, Math.min(1, u)); const x = (1 - u) ** 2 * 20 + 2 * (1 - u) * u * 175 + u * u * 330, y = (1 - u) ** 2 * 110 + 2 * (1 - u) * u * -20 + u * u * 110; return [x, y]; };
-  const dayU = (hh) => (hh - 9) / 10; // the arc runs from 9:00 to 19:00
-  const today = now.toDateString();
+// ---- Home header "Giornata": the sun path in ZNR colours, 8:00 to 19:00 ----------
+// The sun sits at the real time on a dotted arc, today's meetings are dots on it, one small scene per hour (js/scene.js).
+// Behind it the sky is a stack of dark brand gradients that cross-fade with the hour (opacity only). Dragging the sun
+// sideways shows the whole day; letting go brings it back to now. At night: no sun, stars.
+const DAY0 = 8, DAY1 = 19;
+const SKYL = [[6.5, 8, '#4A1A24', '#241619'], [8, 10.5, '#7A1C22', '#2E1719'], [10.5, 13.5, '#9A2328', '#3A1A1C'], [13.5, 16, '#8A3020', '#36201A'], [16, 18, '#B04A45', '#4A1F2A'], [18, 19.6, '#17161A', '#151516']];
+const arcP = (u) => { u = Math.max(0, Math.min(1, u)); return [20 + 310 * u, (1 - u) ** 2 * 110 + 2 * (1 - u) * u * -20 + u * u * 110]; };
+const hmIt = (t) => `${Math.floor(t)}:${String(Math.floor((t % 1) * 60)).padStart(2, '0')}`;
+const clamp01 = (v) => Math.min(1, Math.max(0, v));
+let dayItems = [], dayScene = null, dayAnim = 0, dayDrag = false, dayLast = 0;
+function dayHeader(list, meName) {
+  const h = hourNow(), today = new Date().toDateString();
   const hourOf = (t) => { const d = new Date(t); return d.getHours() + d.getMinutes() / 60; };
-  const items = [];
+  dayItems = []; dayScene = null;
   for (const m of list) {
-    if (m.samples > 0 && new Date(m.createdAt).toDateString() === today) items.push({ m, h: hourOf(m.createdAt), done: true });
-    else if (!m.samples && m.when && new Date(m.when).toDateString() === today) items.push({ m, h: hourOf(m.when), done: false });
+    if (m.samples > 0 && new Date(m.createdAt).toDateString() === today) dayItems.push({ id: m.id, title: m.title || '', h: hourOf(m.createdAt), done: true });
+    else if (!m.samples && m.when && new Date(m.when).toDateString() === today) dayItems.push({ id: m.id, title: m.title || '', h: hourOf(m.when), done: false });
   }
-  items.sort((a, b) => a.h - b.h);
-  const dots = items.map(({ m, h: mh, done }) => { const [x, y] = P(dayU(mh)); return `<circle class="${done ? 'done' : ''}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5.5"><title>${esc(m.title)}</title></circle>`; }).join('');
-  const [ox, oy] = P(dayU(h));
-  const orb = sunUp() ? '<span class="sun"><i></i></span>' : '';
-  const extras = night
-    ? [[18, 92], [42, 112], [68, 98], [90, 118]].map(([l, t], i) => `<i class="fly" style="left:${l}%;top:${t}px;animation-delay:${i * .6}s"></i>`).join('')
-    : '';
-  const fmt = (mh) => `${String(Math.floor(mh)).padStart(2, '0')}:${String(Math.round((mh % 1) * 60)).padStart(2, '0')}`;
-  const next = items.find((x) => !x.done && x.h >= h);
-  const legend = items.length
-    ? items.slice(0, 3).map((x) => `<span class="${x.done ? 'done' : ''}">● ${fmt(x.h)} ${esc(x.m.title.length > 22 ? x.m.title.slice(0, 21) + '…' : x.m.title)}</span>`).join(' · ')
-    : night ? 'Nessuna riunione oggi. Buon riposo.' : 'Ancora nessuna riunione oggi.';
-  return `<div class="sunpath withscene" aria-hidden="true">${sceneHtml(night, sunUp())}
-    <svg viewBox="0 0 350 140" preserveAspectRatio="none"><path class="arc" d="M20 110 Q175 -20 330 110"/>${dots}
-      <text x="20" y="132">9</text><text x="175" y="132">14</text><text x="330" y="132">19</text></svg>
-    <span class="orb" style="left:${(ox / 350 * 100).toFixed(2)}%;top:${oy.toFixed(0)}px">${orb}</span>${extras}
-  </div><div class="sunlegend">${next ? `Prossima: <b>${esc(next.m.title)}</b> alle ${fmt(next.h)}` : legend}</div>`;
+  dayItems.sort((a, b) => a.h - b.h);
+  const dots = dayItems.filter((x) => x.h >= DAY0 && x.h <= DAY1).map((x) => { const [px, py] = arcP((x.h - DAY0) / (DAY1 - DAY0)); return `<button class="md ${x.done ? 'done' : ''}" data-act="open" data-id="${x.id}" style="left:${(px / 3.5).toFixed(2)}%;top:${py.toFixed(1)}px" aria-label="${esc(x.title)}"></button>`; }).join('');
+  const next = dayItems.find((x) => !x.done && x.h >= h);
+  const legend = next ? `Prossima: <b>${esc(next.title)}</b> alle ${hmIt(next.h)}` : dayItems.length ? "Nessun'altra riunione oggi." : 'Oggi nessuna riunione.';
+  const greet = h < 5 ? 'Buonasera' : h < 13 ? 'Buongiorno' : h < 18 ? 'Buon pomeriggio' : 'Buonasera';
+  return `<h1 class="greet">${greet}, <em>${esc(meName || 'Notaio')}</em></h1>
+    <div class="sunpath withscene" id="sunpath"><div id="scenebox"></div>
+      <svg viewBox="0 0 350 140" preserveAspectRatio="none" aria-hidden="true"><path class="arc" d="M20 110 Q175 -20 330 110"/></svg>
+      ${dots}<span class="hl" style="left:5.714%">8</span><span class="hl" style="left:50%">13:30</span><span class="hl" style="left:94.286%">19</span>
+      <span class="orb" id="orb"><span class="sun"><i></i></span><span class="tip" id="suntip"></span></span></div>
+    <p class="sunlegend">${legend}</p>`;
 }
+const skyLayers = () => `<div class="skyl" id="skyl" aria-hidden="true">${SKYL.map((l) => `<i style="background:linear-gradient(180deg, ${l[2]} 0, ${l[3]} 340px, #141516 560px)"></i>`).join('')}</div>`;
+// Show the header as it is at hour h (sky, sun, scene).
+function setDay(h) {
+  const sp = $('#sunpath'); if (!sp) return;
+  const day = h >= DAY0 && h < DAY1;
+  document.querySelectorAll('#skyl i').forEach((el, i) => { el.style.opacity = clamp01((h - SKYL[i][0]) / (SKYL[i][1] - SKYL[i][0])); });
+  const [x, y] = arcP((h - DAY0) / (DAY1 - DAY0)), W = sp.offsetWidth, sx = x / 350 * W, tip = $('#suntip');
+  $('#orb').style.transform = `translate(${sx.toFixed(1)}px, ${y.toFixed(1)}px)`;
+  sp.classList.toggle('nosun', !day && !dayDrag);
+  const key = day ? Math.floor(h) : 'n';
+  if (key !== dayScene) { dayScene = key; $('#scenebox').innerHTML = sceneHtml(!day, key); }
+  const near = dayItems.find((m) => Math.abs(m.h - h) < .35);
+  tip.textContent = near ? `${hmIt(near.h)} · ${near.title.length > 24 ? near.title.slice(0, 23) + '…' : near.title}` : hmIt(h);
+  tip.style.transform = `translateX(${Math.min(Math.max(-sx, -tip.offsetWidth / 2), W - sx - tip.offsetWidth).toFixed(1)}px)`;
+}
+// The colour at the top of the sky at hour h, for the phone's status bar.
+function skyTop(h) {
+  let c = hex2('#141516');
+  for (const [a, b, top] of SKYL) { const t = clamp01((h - a) / (b - a)), k = hex2(top); c = c.map((v, i) => v * (1 - t) + k[i] * t); }
+  return '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
+}
+function paintTheme() { const tc = $('meta[name=theme-color]'); if (tc && S.view === 'home') tc.content = skyTop(hourNow()); }
+function sunTo(from, to, ms) {
+  cancelAnimationFrame(dayAnim); const t0 = performance.now();
+  const step = (t) => { const k = Math.min(1, (t - t0) / ms); setDay(from + (to - from) * (1 - (1 - k) ** 3)); if (k < 1) dayAnim = requestAnimationFrame(step); };
+  dayAnim = requestAnimationFrame(step);
+}
+// After Home is drawn: with the opening, the sun travels from 8:00 to now once the page has risen.
+function dayStart(sipT) {
+  cancelAnimationFrame(dayAnim); paintTheme();
+  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('fx-calm');
+  if (calm || sipT >= 1700) return setDay(hourNow());
+  setDay(DAY0); setTimeout(() => { if (S.view === 'home' && !dayDrag) sunTo(DAY0, hourNow(), 1800); }, 1700 - sipT);
+}
+function dragDay(e, sp) { const r = sp.getBoundingClientRect(); dayLast = DAY0 + clamp01(((e.clientX - r.left) / r.width * 350 - 20) / 310) * (DAY1 - DAY0); setDay(dayLast); }
+document.addEventListener('pointerdown', (e) => {
+  const sp = e.target.closest && e.target.closest('#sunpath'); if (!sp || e.target.closest('.md')) return;
+  dayDrag = true; cancelAnimationFrame(dayAnim); sp.classList.add('drag'); dragDay(e, sp);
+});
+document.addEventListener('pointermove', (e) => { if (!dayDrag) return; const sp = $('#sunpath'); if (sp) dragDay(e, sp); });
+const dayDrop = () => { if (!dayDrag) return; dayDrag = false; const sp = $('#sunpath'); if (sp) { sp.classList.remove('drag'); sunTo(dayLast, hourNow(), 900); } };
+document.addEventListener('pointerup', dayDrop); document.addEventListener('pointercancel', dayDrop);
+setInterval(() => { if (S.view === 'home' && !dayDrag && !document.hidden && $('#sunpath')) { setDay(hourNow()); paintTheme(); } }, 60000);
 
 // A meeting prepared ahead shows when it is planned for; a recorded one shows when it was recorded.
 const mWhen = (m) => { const t = !m.samples && !(m.segments || []).length && m.when ? new Date(m.when).getTime() : NaN; return new Date(isNaN(t) ? m.createdAt : t); };
