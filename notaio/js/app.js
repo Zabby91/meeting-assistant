@@ -11,7 +11,7 @@ import { transcribeMeeting, resetWorker, asrModel } from './transcribe.js';
 import { detectSpeakers } from './speakers.js';
 import { reviewClips, clipPcm, applyReview, identifySpeakers, rememberSpeaker, enrollSample, MATCH } from './voices.js';
 import { getSlides, hasDeck, importPdf, importPptx, linkSlides } from './slides.js';
-import { buildPrompt, buildTaskPrompt, buildTasksPrompt, parseReply, fmtTime, groupTasks, tasksAsText, buildVerbalePrompt, buildIssuePrompt, issuesFromReply, fixParts, buildFixPrompt, parseFixReply } from './tasks.js';
+import { buildPrompt, buildTaskPrompt, buildTasksPrompt, parseReply, fmtTime, groupTasks, tasksAsText, buildVerbalePrompt, buildIssuePrompt, issuesFromReply, fixParts, buildFixPrompt, parseFixReply, DOUBT, plain } from './tasks.js';
 import { fx } from './fx.js';
 import { sceneHtml } from './scene.js';
 
@@ -764,6 +764,18 @@ function tabRecord() {
 
 function slideChip(s) { return `<button class="sl ${s.slide ? '' : 'none'}" data-act="segslide" data-id="${s.id}">${s.slide ? 'Doc. ' + s.slide : '+ doc.'}</button>`; }
 
+// Transcript text with Claude's doubtful words in red; tapping one opens the fix sheet.
+function bubText(s) {
+  let k = 0, out = '', at = 0;
+  for (const mm of s.text.matchAll(DOUBT)) {
+    out += esc(s.text.slice(at, mm.index)) + `<span class="doubt" data-act="doubt" data-id="${s.id}" data-k="${k++}">${esc(mm[1])}</span>`;
+    at = mm.index + mm[0].length;
+  }
+  return out + esc(s.text.slice(at));
+}
+// "[?]" that Claude kept in the verbale or summary shows in red too
+const markQ = (t) => esc(t).replace(/\s*\[\?\]/g, ' <span class="doubtq">[?]</span>');
+const doubtCount = (m) => (m.segments || []).reduce((n, s) => n + [...s.text.matchAll(DOUBT)].length, 0);
 function tabTranscript() {
   const m = S.m, segs = m.segments || [];
   if (!segs.length) return `<p class="dim center" style="margin-top:40px">${m.samples ? 'Non ancora trascritta. Vai su Registra e tocca Trascrivi.' : 'Prima registra la riunione.'}</p>${S.job ? jobHtml() : ''}`;
@@ -786,12 +798,13 @@ function tabTranscript() {
     h += `<div class="seg c${s.spk % 6}${cont ? ' cont' : ''}${m.meSpk === s.spk ? ' me' : ''}" data-id="${s.id}">${avatar(m, s.spk)}<div class="bw">
       <div class="meta">${cont ? `<button class="who chg" data-act="segspk" data-id="${s.id}" aria-label="Cambia persona">⇄</button>·` : `<button class="who" data-act="segspk" data-id="${s.id}">${esc(spkName(m, s.spk))}</button>·`}
         <button class="t" data-act="jump" data-t="${s.start}">${fmtTime(s.start)}</button>·${slideChip(s)}</div>
-      <div class="bub" data-act="jump" data-t="${s.start}">${esc(s.text)}</div>
+      <div class="bub" data-act="jump" data-t="${s.start}">${bubText(s)}</div>
       ${mine.map((t) => `<button class="taskchip" data-act="tab" data-tab="tasks"><i>✓</i>${esc(t.text)}</button>`).join('')}</div></div>`;
     return h;
   }).join('');
   const fixed = segs.some((s) => s.raw !== undefined) || !!(m.dropped || []).length;
-  const fixBar = S.job ? '' : `<div class="fixbar"><button class="atc ink" data-act="fixtext">✦ ${fixed ? 'Sistema di nuovo con Claude' : 'Errori nel testo? Sistemalo con Claude'}</button>${fixed ? `<button class="atc" data-act="fixundo">Torna al testo originale</button>` : ''}</div>`;
+  const nd = doubtCount(m);
+  const fixBar = S.job ? '' : `${nd ? `<button class="doubtbar" data-act="doubtnext"><b>${nd}</b> ${nd === 1 ? 'punto da controllare' : 'punti da controllare'}<span>Tocca le parole in rosso, riascolta e correggi</span></button>` : ''}<div class="fixbar"><button class="atc ink" data-act="fixtext">✦ ${fixed ? 'Sistema di nuovo con Claude' : 'Errori nel testo? Sistemalo con Claude'}</button>${fixed ? `<button class="atc" data-act="fixundo">Torna al testo originale</button>` : ''}</div>`;
   return sw + `${S.job ? jobHtml() : ''}${fixBar}<p class="small dim">Tocca una frase per riascoltarla. Tocca un nome per cambiarlo.</p>` + out;
 }
 
@@ -823,7 +836,7 @@ function tabSlides() {
 }
 
 function tabVerbale(m) {
-  if (m.verbale) return `<div class="sumcard verb"><div class="lab">Verbale</div>${m.verbale.split(/\n+/).filter((x) => x.trim()).map((x) => `<p>${esc(x.trim())}</p>`).join('')}</div>
+  if (m.verbale) return `<div class="sumcard verb"><div class="lab">Verbale</div>${m.verbale.split(/\n+/).filter((x) => x.trim()).map((x) => `<p>${markQ(x.trim())}</p>`).join('')}</div>
     <button class="primary wide" data-act="copyverbale">Copia il verbale</button><button class="wide" data-act="redoverbale">Rifai</button>`;
   return `<div class="steps3"><p class="stepsintro">Claude riscrive la riunione in <b>terza persona</b>, come un verbale. Tre passi:</p>
     <div class="step"><span class="num">1</span><div class="grow"><b>Copia la riunione</b><button class="primary wide" data-act="copyverbprompt">Copia</button></div></div>
@@ -836,7 +849,7 @@ function tabSummary() {
   if (!(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Prima serve il testo della riunione.</p>`;
   if (!sm.length) return `<div class="sumempty"><p class="dim center">Il riassunto lo scrive Claude, insieme ai to-do.</p><button class="primary wide" data-act="tab" data-tab="tasks">Crea riassunto e to-do</button></div>`;
   const is = m.issues || [];
-  return `<div class="sumcard"><div class="lab">Riassunto</div>${sm.map((x) => `<p>${esc(x)}</p>`).join('')}</div>
+  return `<div class="sumcard"><div class="lab">Riassunto</div>${sm.map((x) => `<p>${markQ(x)}</p>`).join('')}</div>
     <button class="wide" data-act="copysummary">Copia il riassunto</button>
     <div class="lab issuelab">Punti critici${is.length ? ' · ' + is.length : ''}</div>
     ${is.length ? is.map((x, i) => `<div class="issue"><p>${esc(x.issue)}</p><button class="atc ink" data-act="issueprompt" data-i="${i}">✦ Chiedi a Claude</button></div>`).join('') : '<p class="dim small">Nessun punto critico trovato.</p>'}`;
@@ -1351,7 +1364,7 @@ const actions = {
   },
   spkcount(el) { redoSpeakers(+el.dataset.n); },
   async retranscribe() { if (!confirm('Scartare il testo attuale e trascrivere di nuovo?')) return; closeSheet(); const m = S.m; m.segments = []; m.transcribedSamples = 0; m.speakers = {}; delete m.transcriptSource; delete m.approxTimes; await save(); S.tab = 'record'; processMeeting(); },
-  async copytranscript() { await copy((S.m.segments || []).map((s) => `[${fmtTime(s.start)}] ${spkName(S.m, s.spk)}: ${s.text}`).join('\n')); closeSheet(); },
+  async copytranscript() { await copy((S.m.segments || []).map((s) => `[${fmtTime(s.start)}] ${spkName(S.m, s.spk)}: ${plain(s.text)}`).join('\n')); closeSheet(); },
   async delete() { if (!confirm('Eliminare questa riunione, la registrazione e i to-do?')) return; if (S.job && S.job.id === S.m.id) S.job.stop = true; closeSheet(); unloadAudio(); await db.deleteMeeting(S.m.id); S.m = null; S.view = 'home'; render(); },
 
   rec: startRec, stop: stopRec,
@@ -1440,6 +1453,45 @@ const actions = {
     const extra = (moved ? ` · ${moved} ${moved === 1 ? 'cambio' : 'cambi'} di persona` : '') + (gone ? ` · ${gone} ${gone === 1 ? 'riga inventata tolta' : 'righe inventate tolte'}` : '');
     toast((left ? `${n} frasi sistemate. Manca ancora ${left === 1 ? 'una parte' : left + ' parti'}` : `${n} frasi sistemate`) + extra, 4000);
   },
+  // ---- doubtful words: listen again, then confirm or correct; the correction reaches verbale, summary, to-dos ----
+  doubt(el) {
+    const m = S.m, s = m.segments.find((x) => x.id == el.dataset.id); if (!s) return;
+    const k = +el.dataset.k, mm = [...s.text.matchAll(DOUBT)][k]; if (!mm) return;
+    jump(Math.max(0, s.start - 1));
+    S.doubtAt = { id: s.id, k };
+    const ctx = esc(plain(s.text.slice(0, mm.index), false)) + `<b class="doubt">${esc(mm[1])}</b>` + esc(plain(s.text.slice(mm.index + mm[0].length), false));
+    sheet(`<h2>Da controllare</h2><p class="small dim">Claude non è sicuro della parte in rosso. Ascolta e correggi se serve.</p>
+      <div class="wsquote">“${ctx}”<small>${fmtTime(s.start)} · ${esc(spkName(m, s.spk))}</small></div>
+      <button class="wide" data-act="jump" data-t="${Math.max(0, s.start - 1)}">▶ Riascolta</button>
+      <label class="small dim" for="doubtfix">Testo giusto</label><input id="doubtfix" type="text" value="${esc(mm[1])}" autocomplete="off">
+      <div class="row"><button data-act="doubtok">È giusto</button><button class="primary grow" data-act="doubtsave">Salva</button></div>`);
+  },
+  doubtok() { return actions.doubtsave(null, true); },
+  async doubtsave(el, keep = false) {
+    const m = S.m, at = S.doubtAt; if (!at) return;
+    const s = m.segments.find((x) => x.id === at.id); if (!s) return;
+    const mm = [...s.text.matchAll(DOUBT)][at.k]; if (!mm) return;
+    const old = mm[1], nw = keep ? old : ($('#doubtfix').value || '').trim();
+    if (!nw) return toast('Scrivi il testo giusto');
+    s.text = s.text.slice(0, mm.index) + nw + s.text.slice(mm.index + mm[0].length);
+    // the same words in what Claude wrote from the transcript (it keeps "[?]" after uncertain words)
+    const re = new RegExp(old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s*\\[\\?\\])?', 'g');
+    const where = new Set();
+    const fix = (t, label) => { if (typeof t !== 'string' || !re.test(t)) return t; re.lastIndex = 0; where.add(label); return t.replace(re, nw); };
+    if (m.verbale) m.verbale = fix(m.verbale, 'verbale');
+    if (m.summary) m.summary = m.summary.map((x) => fix(x, 'riassunto'));
+    if (m.tasks) for (const t of m.tasks) t.text = fix(t.text, 'to-do');
+    if (m.issues) for (const it of m.issues) { it.issue = fix(it.issue, 'punti critici'); it.prompt = fix(it.prompt, 'punti critici'); }
+    S.doubtAt = null;
+    await save(); closeSheet(); render();
+    const changed = !keep && nw !== old;
+    toast(where.size ? `Corretto anche in: ${[...where].join(', ')}` : changed && (m.verbale || (m.summary || []).length) ? 'Corretto nel testo. Se cambia il senso, rifai verbale o riassunto' : keep ? 'Confermato' : 'Corretto', 4000);
+  },
+  doubtnext() {
+    const s = (S.m.segments || []).find((x) => /\{\?[\s\S]*?\?\}/.test(x.text)); if (!s) return;
+    const el = document.querySelector(`.doubt[data-id="${s.id}"]`);
+    if (el) { el.scrollIntoView({ block: 'center' }); actions.doubt(el); }
+  },
   async fixundo() {
     if (!confirm('Tornare al testo originale, senza le correzioni di Claude?')) return;
     const m = S.m;
@@ -1477,14 +1529,14 @@ const actions = {
     const m = S.m, s = m.segments.find((x) => x.id == el.dataset.id); if (!s) return;
     const pick = el.dataset.sent === undefined ? null : +el.dataset.sent; // null = the whole bubble
     const ids = [...new Set([...Object.keys(m.speakers || {}).map(Number), ...m.segments.map((x) => x.spk)])].sort((a, b) => a - b);
-    const sents = sentencesOf(s.text);
+    const sents = sentencesOf(plain(s.text, false));
     const sc = {}; for (const x of (m.voiceAll || {})[s.spk] || []) sc[x.name.toLowerCase()] = x.score;
     const sdata = pick === null ? '' : `data-sent="${pick}"`;
     const pbar = (n) => { const v = sc[String(n).toLowerCase()]; return v === undefined ? '<span class="wsno">Nessuna voce salvata</span>' : `<span class="wsbar"><span><i style="width:${Math.max(3, Math.round(v * 100))}%"></i></span><b>${Math.round(v * 100)}%</b></span>`; };
     sheet(`<div class="menubody whosaid"><h2>Chi l'ha detto?</h2>
       ${sents.length > 1 ? `<p class="small dim">Tocca una frase per cambiare solo quella.</p>
         <div class="sentpick"><button class="${pick === null ? 'on' : ''}" data-act="segspk" data-id="${s.id}">Tutto il fumetto</button>
-        ${sents.map((t, i) => `<button class="${pick === i ? 'on' : ''} sent" data-act="segspk" data-id="${s.id}" data-sent="${i}">${esc(t)}</button>`).join('')}</div>` : `<div class="wsquote">“${esc(s.text)}”<small>${fmtTime(s.start)} · ora: ${esc(spkName(m, s.spk))}</small></div>`}
+        ${sents.map((t, i) => `<button class="${pick === i ? 'on' : ''} sent" data-act="segspk" data-id="${s.id}" data-sent="${i}">${esc(t)}</button>`).join('')}</div>` : `<div class="wsquote">“${esc(plain(s.text, false))}”<small>${fmtTime(s.start)} · ora: ${esc(spkName(m, s.spk))}</small></div>`}
       ${(() => {
         const mine = spkName(m, s.spk).toLowerCase();
         const cand = new Map();

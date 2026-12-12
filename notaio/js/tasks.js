@@ -16,7 +16,10 @@ export function parseTime(v) {
   return mm[3] !== undefined ? +mm[1] * 3600 + +mm[2] * 60 + +mm[3] : +mm[1] * 60 + +mm[2];
 }
 
-const LEGAL = '- The subject is legal: Italian notarial, corporate and civil law. The transcript was made by automatic speech recognition, which often mis-hears legal terms (for example "rogito", "usufrutto", "nuda proprietà", "atto di citazione", "s.r.l.", article numbers, names of parties). Read every line in that light, fix mis-hearings using the context and the documents, and use the correct legal terms. If a term stays doubtful, say so instead of guessing.';
+const LEGAL = '- The subject is legal: Italian notarial, corporate and civil law. The transcript was made by automatic speech recognition, which often mis-hears legal terms (for example "rogito", "usufrutto", "nuda proprietà", "atto di citazione", "s.r.l.", article numbers, names of parties). Read every line in that light, fix mis-hearings using the context and the documents, and use the correct legal terms. If a term stays doubtful, say so instead of guessing. Words followed by [?] in the transcript are uncertain: if you use them, copy them exactly and keep the [?] right after them.';
+// Words Claude was unsure of are stored as {?guess?} until Filippo checks them.
+export const DOUBT = /\{\?([\s\S]*?)\?\}/g;
+export const plain = (t, mark = true) => String(t || '').replace(DOUBT, mark ? '$1 [?]' : '$1');
 function transcriptLines(m, L) {
   L.push('=== TRANSCRIPT ===');
   let last = null;
@@ -24,8 +27,8 @@ function transcriptLines(m, L) {
     const spk = (m.speakers && m.speakers[s.spk]) || 'Persona ' + (s.spk + 1);
     const tag = s.slide ? ` {slide ${s.slide}}` : '';
     // merge consecutive lines of the same speaker and slide to keep the prompt short
-    if (last && last.spk === s.spk && last.slide === s.slide && s.start - last.t0 < 30) { L[L.length - 1] += ' ' + s.text; continue; }
-    L.push(`[${fmtFull(s.start)}] ${spk}${tag}: ${s.text}`);
+    if (last && last.spk === s.spk && last.slide === s.slide && s.start - last.t0 < 30) { L[L.length - 1] += ' ' + plain(s.text); continue; }
+    L.push(`[${fmtFull(s.start)}] ${spk}${tag}: ${plain(s.text)}`);
     last = { spk: s.spk, slide: s.slide, t0: s.start };
   }
 }
@@ -211,7 +214,7 @@ export function buildTaskPrompt(m, task) {
     const near = m.segments.filter((x) => x.end >= task.t - 60 && x.start <= task.t + 90);
     if (near.length) {
       L.push('', '## What was said around that moment', '(automatic transcript, so expect some mis-heard words)');
-      for (const x of near) L.push(`[${fmtTime(x.start)}] ${name(x.spk)}: ${x.text}`);
+      for (const x of near) L.push(`[${fmtTime(x.start)}] ${name(x.spk)}: ${plain(x.text)}`);
     }
   }
   L.push('', '## How I want you to work');
@@ -248,7 +251,7 @@ function meetingSection(m, tasks, first) {
   const merged = []; for (const w of wins) { const l = merged[merged.length - 1]; if (l && w[0] <= l[1]) l[1] = Math.max(l[1], w[1]); else merged.push([...w]); }
   if (merged.length && (m.segments || []).length) {
     L.push('', 'What was said around those moments (automatic transcript, so expect some mis-heard words):');
-    merged.forEach((w, i) => { if (i) L.push('[…]'); for (const x of m.segments) if (x.end >= w[0] && x.start <= w[1]) L.push(`[${fmtTime(x.start)}] ${name(x.spk)}: ${x.text}`); });
+    merged.forEach((w, i) => { if (i) L.push('[…]'); for (const x of m.segments) if (x.end >= w[0] && x.start <= w[1]) L.push(`[${fmtTime(x.start)}] ${name(x.spk)}: ${plain(x.text)}`); });
   }
   return L;
 }
@@ -293,7 +296,7 @@ export function buildFixPrompt(m, part, of) {
   L.push('- Use the context of the whole meeting, the documents and the names below to fix names, companies, figures and legal terms.');
   L.push('- Numbers: speech recognition mixes digits and words and breaks big numbers ("350 nove mila", "2 miliardi, 735 milioni, 670.475.566"). Rebuild each amount as the speaker said it and write it in digits with Italian separators (359.000; euro 2.735.670.475,56), percentages as 12,5%, dates as 12 dicembre 2026.');
   L.push(LEGAL);
-  L.push('- Where a passage is impossible to recover, keep your best guess and add [?] after it.');
+  L.push('- Where you are not sure of a word, name, figure or passage, still write your best guess but wrap it like this: {?best guess?}. Filippo will listen to those spots again and fix them by hand. Use it only for real doubts, never for whole lines. Keep any {?...?} already in the text unless you are now sure.');
   L.push('- Who speaks: each line starts with a speaker code (P1, P2...) guessed from the voice, often wrong (sometimes everyone is P1). Fix it from the content: turn-taking ("Grazie, Presidente", "do la parola a..."), people introducing themselves, answers to questions. Keep the code when the content gives no reason to change it. Use the existing codes; a new speaker gets the next free number. Use codes only, never names.');
   L.push('- Drop nothing, but if a line is clearly invented by the recogniser on silence (for example a lone "Ciao!" or "Grazie." far from any speech, or "Sottotitoli a cura di..."), reply with that line as "#12 P1: [—]".');
   L.push('- Reply with the corrected lines only, one per line, in exactly this form, with no text before or after:');

@@ -855,3 +855,11 @@ body button.pact[data-act="delete"] .pai, body button.pact[data-act="taskdel"] .
 /* "Sistema con Claude" bar above the transcript */
 .fixbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
 .fixbar .atc { font-size: 15px; padding: 9px 14px; }
+/* words Claude was unsure of */
+.doubt { color: var(--acc-t); text-decoration: underline wavy var(--acc-t); text-underline-offset: 3px; cursor: pointer; }
+b.doubt { font-weight: 600; }
+.doubtq { color: var(--acc-t); font-weight: 600; }
+.doubtbar { display: block; width: 100%; text-align: left; margin: 12px 0 0; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--acc-line); background: var(--acc-soft); color: var(--text); font-size: 16px; }
+.doubtbar b { color: var(--acc-t); font-size: 20px; margin-right: 4px; }
+.doubtbar span { display: block; font-size: 13px; color: var(--dim); margin-top: 2px; }
+#doubtfix { width: 100%; margin: 6px 0 10px; }
