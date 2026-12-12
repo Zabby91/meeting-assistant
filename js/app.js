@@ -171,7 +171,7 @@ $('#pp').onclick = async () => { await ensureAudio(); audio.paused ? audio.play(
 $('#back10').onclick = () => { audio.currentTime = Math.max(0, audio.currentTime - 10); };
 $('#rate').onclick = (e) => { const r = [1, 1.5, 2, 0.75]; const n = r[(r.indexOf(audio.playbackRate) + 1) % r.length]; audio.playbackRate = n; e.target.textContent = n + '×'; };
 $('#seek').oninput = async (e) => { await ensureAudio(); audio.currentTime = +e.target.value; };
-audio.onplay = audio.onpause = () => ($('#pp').textContent = audio.paused ? '▶' : '❚❚');
+audio.onplay = audio.onpause = () => { $('#pp').textContent = audio.paused ? '▶' : '❚❚'; const b = $('.bplay'); if (b) b.innerHTML = audio.paused ? BI.play : BI.pause; };
 audio.ontimeupdate = () => {
   $('#seek').value = audio.currentTime; $('#ptime').textContent = fmtTime(audio.currentTime);
   if (S.view === 'meeting' && S.tab === 'transcript') markNow();
@@ -543,20 +543,59 @@ async function renderAllTasks() {
   hydrate();
 }
 
+// Meeting page = a "bento" of tiles (his pick 2026-12-12): tall Tasks tile, Slides, a play tile, slim Transcript and People rows.
+// Each tile opens its section on its own page with a "Meeting" back pill.
+const SEC = { record: 'Recording', transcript: 'Transcript', slides: 'Slides', tasks: 'Tasks', people: 'People' };
+const BI = {
+  text: '<svg class="i" viewBox="0 0 24 24"><path d="M4 6h16M4 10h16M4 14h10M4 18h7"/></svg>',
+  play: '<svg class="i" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/></svg>',
+  pause: '<svg class="i" viewBox="0 0 24 24"><path d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor" stroke="none"/></svg>',
+  chev: '<svg class="i" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+};
+const twoWeight = (t) => { const w = String(t).trim().split(/\s+/); if (w.length < 3) return `<b>${esc(t)}</b>`; const k = Math.ceil(w.length / 2); return `${esc(w.slice(0, k).join(' '))} <b>${esc(w.slice(k).join(' '))}</b>`; };
+function bentoHtml(m) {
+  const segs = m.segments || [], has = segs.length > 0, tasks = m.tasks || [];
+  const open = tasks.filter((t) => !t.done), slides = getSlides(m), dur = m.duration || (m.samples || 0) / SR;
+  const photos = (m.marks || []).filter((k) => k.img).length, ids = spkIds(m);
+  const unnamed = ids.filter((i) => !(m.speakers && m.speakers[i]) || /^Speaker \d+$/.test(m.speakers[i])).length;
+  let next = '';
+  if (S.job) next = jobHtml();
+  else if (!has && m.samples && !m.textOnly) next = `<button class="bnext rec" data-act="process"><b>${(m.transcribedSamples || 0) > 0 ? `Resume transcription (${Math.round((m.transcribedSamples / m.samples) * 100)}%)` : 'Transcribe now'}</b><small>The phone writes the transcript</small></button>`;
+  else if (has && !tasks.length) next = `<button class="bnext ai" data-act="tab" data-tab="tasks"><b>✦ Make the to-do list</b><small>Copy the prompt to Claude, paste the reply</small></button>`;
+  const quoteSeg = (open[0] && open[0].t != null && segs.find((x) => x.start >= open[0].t - 0.5)) || segs[0];
+  const sl = slides.find((x) => x.img) || slides[0];
+  const canPlay = m.samples > 0 && !m.textOnly;
+  return `${next}<div class="bento">
+    <button class="bt tasks${tasks.length ? '' : ' wait'}" data-act="tab" data-tab="tasks"><b>Tasks</b><big>${tasks.length ? open.length : '–'}</big><small>${tasks.length ? (open.length ? 'open' : 'all done') + (tasks.length - open.length ? ` · ${tasks.length - open.length} done` : '') : has ? 'after Claude' : 'after the transcript'}</small>
+      <span class="tl">${open.slice(0, 3).map((t) => `<span>${esc(t.text.length > 46 ? t.text.slice(0, 44) + '…' : t.text)}</span>`).join('')}</span></button>
+    <button class="bt slides" data-act="tab" data-tab="slides"><b>Slides</b>${sl ? `<span class="bthumb">${slideThumb(sl)}</span>` : `<span class="bthumb empty">${ICON.slide}</span>`}<small>${slides.length ? `${slides.length} ${hasDeck(m) ? (slides.length === 1 ? 'slide' : 'slides') : (slides.length === 1 ? 'photo' : 'photos')}${hasDeck(m) && photos ? ` · ${photos} ${photos === 1 ? 'photo' : 'photos'}` : ''}` : 'Tap to add'}</small></button>
+    <div class="bt rec" role="button" tabindex="0" data-act="tab" data-tab="record">${canPlay ? `<span class="bplay" data-act="bplay" aria-label="Play or pause">${audio.paused === false ? BI.pause : BI.play}</span>` : ''}<span><b>${dur ? (dur >= 60 ? Math.round(dur / 60) + ' min' : Math.round(dur) + ' s') : '–'}</b><small>${m.textOnly ? 'Audio removed' : 'Recording'}</small></span></div>
+    <button class="bt trans${has ? '' : ' wait'}" data-act="tab" data-tab="transcript"><span class="bico">${BI.text}</span><span class="q">${quoteSeg ? `<span>${esc(spkName(m, quoteSeg.spk))}:</span> ${esc(quoteSeg.text.length > 90 ? quoteSeg.text.slice(0, 88) + '…' : quoteSeg.text)}` : `<span>Transcript</span> ${m.samples ? 'not written yet' : 'empty'}`}</span><span class="chev">${BI.chev}</span></button>
+    <button class="bt people${ids.length ? '' : ' wait'}" data-act="tab" data-tab="people"><span><b>People</b><small>${!ids.length ? 'after the transcript' : unnamed ? `${unnamed} still unnamed` : ids.map((i) => spkName(m, i)).join(', ')}</small></span><span class="bavs">${ids.slice(0, 4).map((i) => avatar(m, i)).join('')}</span></button>
+  </div>`;
+}
+function tabPeople() {
+  const m = S.m, ids = spkIds(m), segs = m.segments || [];
+  if (!ids.length) return `<p class="dim center" style="margin-top:40px">People show up once the meeting is transcribed.</p>`;
+  const secs = {}; for (const s of segs) secs[s.spk] = (secs[s.spk] || 0) + Math.max(0, (s.end ?? s.start) - s.start);
+  return `<p class="small dim">Others stay Speaker 1, 2… until you name them. A new name changes the whole transcript.</p>
+    ${ids.map((i) => `<div class="bperson">${avatar(m, i)}<span class="tx"><b>${esc(spkName(m, i))}</b><small>${secs[i] >= 60 ? Math.round(secs[i] / 60) + ' min of talk' : segs.filter((s) => s.spk === i).length + ' lines'}</small></span><button data-act="pplname" data-spk="${i}">Rename</button></div>`).join('')}`;
+}
 function renderMeeting() {
   const m = S.m;
   if (S.tab === 'record' && !S.rec && !m.samples && !(m.segments || []).length) return renderPrep(m);
-  const nT = (m.tasks || []).filter((t) => !t.done).length;
-  const tabs = [['record', 'Record'], ['transcript', 'Transcript'], ['slides', 'Slides'], ['tasks', 'Tasks' + (nT ? `<span class="badge">${nT}</span>` : '')]];
-  const body = { record: tabRecord, transcript: tabTranscript, slides: tabSlides, tasks: tabTasks }[S.tab]();
+  if (!SEC[S.tab] && S.tab !== 'home') S.tab = 'home';
   const ids = spkIds(m);
-  const sub = [new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }), ids.length ? ids.map((i) => spkName(m, i)).join(', ') : ''].filter(Boolean).join(' · ');
-  app.innerHTML = `<div class="page"><div class="top">
-      <div class="row"><button class="iconbtn" data-act="home" aria-label="Back" ${S.rec ? 'disabled' : ''}>${ICON.back}</button>
-        <div class="ttl" data-act="rename"><b>${esc(m.title)}</b><span>${esc(sub)}</span></div>
-        <button class="iconbtn" data-act="menu" aria-label="More">${ICON.more}</button></div>
-      <div class="tabs">${tabs.map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
-    </div>${body}</div>`;
+  const sub = [new Date(m.createdAt).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), m.duration ? Math.max(1, Math.round(m.duration / 60)) + ' min' : ''].filter(Boolean).join(' · ');
+  const body = () => ({ record: tabRecord, transcript: tabTranscript, slides: tabSlides, tasks: tabTasks, people: tabPeople }[S.tab])();
+  if (S.tab === 'home' && !S.rec) {
+    app.innerHTML = `<div class="page bpage"><div class="row btop"><button class="iconbtn" data-act="home" aria-label="Back">${ICON.back}</button><span class="grow"></span><button class="iconbtn" data-act="menu" aria-label="More">${ICON.more}</button></div>
+      <div class="bhead" data-act="rename"><h1>${twoWeight(m.title)}</h1><div class="bsub">${esc(sub)}</div>
+      ${ids.length ? `<div class="bwho"><span class="bavs">${ids.slice(0, 4).map((i) => avatar(m, i)).join('')}</span>${esc(ids.map((i) => spkName(m, i)).join(', '))}</div>` : ''}</div>${bentoHtml(m)}</div>`;
+  } else {
+    app.innerHTML = `<div class="page"><div class="top"><div class="row btop"><button class="bback" data-act="tab" data-tab="home" ${S.rec ? 'disabled' : ''}>${ICON.back}Meeting</button><span class="grow"></span><button class="iconbtn" data-act="menu" aria-label="More">${ICON.more}</button></div>
+      <h2 class="bsech">${S.rec ? 'Recording' : SEC[S.tab]}</h2><div class="bsub">${esc(m.title)}</div></div>${body()}</div>`;
+  }
   hydrate();
   nowId = null;
   if (S.tab === 'transcript' && P.id === m.id) markNow();
@@ -1018,7 +1057,7 @@ const actions = {
     S.voices = await db.listVoices().catch(() => []);
     S.from = S.view === 'alltasks' || S.view === 'allmeetings' ? S.view : null; // Back returns to the list we came from
     S.m = m; S.view = 'meeting';
-    S.tab = S.m.tasks?.length ? 'tasks' : S.m.segments?.length ? 'transcript' : 'record';
+    S.tab = S.m.samples || S.m.segments?.length ? 'home' : 'record';
     if (S.job && S.job.id !== S.m.id) { /* a job for another meeting keeps running */ }
     render(); window.scrollTo(0, 0);
     if (S.m.samples) ensureAudio(true);
@@ -1068,6 +1107,14 @@ const actions = {
   async slidein(el) { await actions.open(el, el.dataset.mid); S.tab = 'tasks'; render(); actions.viewslide(el); },
   async jumpin(el) { await actions.open(el, el.dataset.mid); S.tab = 'tasks'; render(); await jump(+el.dataset.t); },
   tab(el) { S.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
+  async bplay() { await ensureAudio(); audio.paused ? audio.play() : audio.pause(); },
+  pplname(el) {
+    const m = S.m, i = +el.dataset.spk;
+    sheet(`<h2>Who is this?</h2><p class="small dim">Now: ${esc(spkName(m, i))}. The new name changes the whole transcript of this meeting.</p>
+      <input type="text" id="spkname" list="attlist" value="${esc(m.speakers?.[i] && !/^Speaker \d+$/.test(m.speakers[i]) ? m.speakers[i] : '')}" placeholder="Name" autocomplete="off"><datalist id="attlist">${(m.attendees || []).map((a) => `<option value="${esc(a.name || a)}">`).join('')}</datalist>
+      <button class="primary wide" data-act="spkrename" data-spk="${i}">Save</button>`);
+    setTimeout(() => $('#spkname')?.focus(), 200);
+  },
   rename() {
     sheet(`<h2>Meeting name</h2><input type="text" id="nm" value="${esc(S.m.title)}"><button class="primary wide" data-act="rename2">Save</button>`);
   },

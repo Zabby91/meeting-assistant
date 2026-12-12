@@ -177,7 +177,7 @@ $('#pp').onclick = async () => { await ensureAudio(); audio.paused ? audio.play(
 $('#back10').onclick = () => { audio.currentTime = Math.max(0, audio.currentTime - 10); };
 $('#rate').onclick = (e) => { const r = [1, 1.5, 2, 0.75]; const n = r[(r.indexOf(audio.playbackRate) + 1) % r.length]; audio.playbackRate = n; e.target.textContent = n + '×'; };
 $('#seek').oninput = async (e) => { await ensureAudio(); audio.currentTime = +e.target.value; };
-audio.onplay = audio.onpause = () => ($('#pp').textContent = audio.paused ? '▶' : '❚❚');
+audio.onplay = audio.onpause = () => { $('#pp').textContent = audio.paused ? '▶' : '❚❚'; const b = $('.bplay'); if (b) b.innerHTML = audio.paused ? BPI.play : BPI.pause; };
 audio.ontimeupdate = () => {
   $('#seek').value = audio.currentTime; $('#ptime').textContent = fmtTime(audio.currentTime);
   if (S.view === 'meeting' && S.tab === 'transcript') markNow();
@@ -644,11 +644,26 @@ function portalHtml(m, wide) {
   else if (has && !done) next = `<button class="mnext ai" data-act="allsheet"><b>✦ Fai tutto con Claude</b><small>Trascrizione, verbale, riassunto e to-do in un colpo</small></button>`;
   else if (has && nd) next = `<button class="mnext soft" data-act="doubtgo"><b>${nd} ${nd === 1 ? 'parola da controllare' : 'parole da controllare'}</b><small>Tocca, riascolta e correggi</small></button>`;
   else if (done) next = `<p class="mok">✓ Claude ha sistemato tutto</p>`;
-  return `${next}<div class="mgrid">
-    <button class="mtile span${sel('verbale')}${m.verbale ? '' : ' wait'}" data-act="tab" data-tab="verbale"><span class="ic">${TI.verbale}</span><span class="tx"><b>Verbale</b><small>${m.verbale ? 'Pronto da copiare' : has ? 'Arriva con Claude' : 'Prima serve la trascrizione'}</small></span><span class="chev">${TI.chev}</span></button>
-    ${tiles.map(([k, big, small, w]) => `<button class="mtile${sel(k)}${w ? ' wait' : ''}" data-act="tab" data-tab="${k}"><span class="hd"><span class="ic">${TI[k]}</span><big>${big}</big></span><b>${SEC[k]}</b><small>${small}</small></button>`).join('')}
+  const tasks = m.tasks || [], open = tasks.filter((t) => !t.done);
+  const vfirst = (m.verbale || '').split(/\n+/).find((x) => x.trim()) || '';
+  const quoteSeg = (open[0] && open[0].t != null && segs.find((x) => x.start >= open[0].t - 0.5)) || segs[0];
+  const canPlay = m.samples > 0 && !m.textOnly, ids = spkIds(m);
+  const cut = (t, n) => t.length > n ? t.slice(0, n - 2) + '…' : t;
+  return `${next}<div class="nbento">
+    <button class="nb todo${sel('tasks')}${nAll ? '' : ' wait'}" data-act="tab" data-tab="tasks"><b>To-do</b><big>${nAll ? nT : '–'}</big><small>${nAll ? (nT ? 'da fare' : 'tutti fatti') + (nAll - nT && nT ? ` · ${nAll - nT} ${nAll - nT === 1 ? 'fatto' : 'fatti'}` : '') : done ? 'nessun to-do' : 'arrivano con Claude'}</small>
+      <span class="tl">${open.slice(0, 3).map((t) => `<span>${esc(cut(plain(t.text, false), 44))}</span>`).join('')}</span></button>
+    <button class="nb verb${sel('verbale')}${m.verbale ? '' : ' wait'}" data-act="tab" data-tab="verbale"><b>Verbale</b><span class="vp">${m.verbale ? esc(cut(plain(vfirst, false), 110)) : has ? 'Arriva con Claude' : 'Prima serve la trascrizione'}</span></button>
+    <div class="nb rec${sel('record')}" role="button" tabindex="0" data-act="tab" data-tab="record">${canPlay ? `<span class="bplay" data-act="bplay" aria-label="Ascolta o metti in pausa">${audio.paused === false ? BPI.pause : BPI.play}</span>` : ''}<span><b>${dur ? (dur >= 60 ? Math.round(dur / 60) + ' min' : Math.round(dur) + ' s') : '–'}</b><small>${m.textOnly ? 'Audio tolto' : 'Ascolta'}</small></span></div>
+    <button class="nb nrow${sel('summary')}${nS ? '' : ' wait'}" data-act="tab" data-tab="summary"><span class="ic">${TI.summary}</span><span class="q"><b>Riassunto</b><small>${nS ? esc(cut(plain(m.summary[0], false), 80)) : later}${nI ? ` · <span class="red">${nI} ${nI === 1 ? 'punto critico' : 'punti critici'}</span>` : ''}</small></span><span class="chev">${TI.chev}</span></button>
+    <button class="nb nrow${sel('transcript')}${has ? '' : ' wait'}" data-act="tab" data-tab="transcript"><span class="ic">${TI.transcript}</span><span class="q"><b>Trascrizione</b><small>${!has ? (m.samples ? 'da trascrivere' : 'ancora vuota') : nd ? `<span class="red">${nd} ${nd === 1 ? 'parola in rosso' : 'parole in rosso'}</span>` : quoteSeg ? `${esc(spkName(m, quoteSeg.spk))}: ${esc(cut(plain(quoteSeg.text, false), 70))}` : ''}</small></span><span class="chev">${TI.chev}</span></button>
+    <button class="nb half${sel('slides')}${nDoc ? '' : ' wait'}" data-act="tab" data-tab="slides"><span class="ic">${TI.slides}</span><span><b>Documenti</b><small>${nDoc ? nDoc + (nDoc === 1 ? ' pagina o foto' : ' pagine e foto') : 'tocca per aggiungere'}</small></span></button>
+    <button class="nb half${sel('people')}${nP ? '' : ' wait'}" data-act="tab" data-tab="people"><span class="ic">${TI.people}</span><span><b>Persone</b><small>${nP ? `${nP} ${nP === 1 ? 'persona' : 'persone'}` : 'dopo la trascrizione'}</small></span></button>
   </div>`;
 }
+const BPI = {
+  play: '<svg class="i" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/></svg>',
+  pause: '<svg class="i" viewBox="0 0 24 24"><path d="M8 5h3v14H8zM13 5h3v14h-3z" fill="currentColor" stroke="none"/></svg>',
+};
 function tabPeople() {
   const m = S.m, ids = spkIds(m), segs = m.segments || [];
   if (!ids.length) return `<p class="dim center" style="margin-top:40px">Le persone compaiono quando c'è la trascrizione della riunione.</p>`;
@@ -1267,6 +1282,7 @@ const actions = {
   async slidein(el) { await actions.open(el, el.dataset.mid); S.tab = 'tasks'; render(); actions.viewslide(el); },
   async jumpin(el) { await actions.open(el, el.dataset.mid); S.tab = 'tasks'; render(); await jump(+el.dataset.t); },
   tab(el) { S.tab = el.dataset.tab; render(); window.scrollTo(0, 0); $('.msec')?.scrollTo?.(0, 0); },
+  async bplay() { await ensureAudio(); audio.paused ? audio.play() : audio.pause(); },
   doubtgo() { S.tab = 'transcript'; render(); window.scrollTo(0, 0); actions.doubtnext?.(); },
   pplname(el) {
     const m = S.m, i = +el.dataset.spk;
