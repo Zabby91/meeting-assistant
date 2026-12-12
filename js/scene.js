@@ -1,5 +1,5 @@
 // Home sky scene: little animated features under the sun path (Francesco's picks from the design page, 2026-12-11).
-// Generated from the picker designs. One ground scene and one sky item at a time, chosen by the hour, so they swap
+// Generated from the picker designs. Only one design at a time, chosen by the hour, so it changes
 // every hour with nothing running in the background. At night: twinkling stars, a shooting star and a satellite.
 const GROUND = [
 "<i class=\"ground\"></i><span class=\"a \" style=\"left:30px;top:72px;\"><span class=\"sway\" style=\"transform-origin:50% 100%\"><svg width=\"30\" height=\"46\" viewBox=\"0 0 30 46\"><rect x=\"13\" y=\"26\" width=\"4\" height=\"20\" rx=\"2\" fill=\"#B98A5E\"/><circle cx=\"15\" cy=\"16\" r=\"14\" fill=\"#5FBF8F\"/><circle cx=\"10\" cy=\"12\" r=\"4\" fill=\"#fff\" opacity=\".25\"/></svg></span></span><span class=\"a \" style=\"left:70px;top:85.80000000000001px;\"><span class=\"sway\" style=\"transform-origin:50% 100%\"><svg width=\"21\" height=\"32\" viewBox=\"0 0 30 46\"><rect x=\"13\" y=\"26\" width=\"4\" height=\"20\" rx=\"2\" fill=\"#B98A5E\"/><circle cx=\"15\" cy=\"16\" r=\"14\" fill=\"#7BCB9F\"/><circle cx=\"10\" cy=\"12\" r=\"4\" fill=\"#fff\" opacity=\".25\"/></svg></span></span><span class=\"a \" style=\"left:230px;top:78.9px;\"><span class=\"sway\" style=\"transform-origin:50% 100%\"><svg width=\"26\" height=\"39\" viewBox=\"0 0 30 46\"><rect x=\"13\" y=\"26\" width=\"4\" height=\"20\" rx=\"2\" fill=\"#B98A5E\"/><circle cx=\"15\" cy=\"16\" r=\"14\" fill=\"#5FBF8F\"/><circle cx=\"10\" cy=\"12\" r=\"4\" fill=\"#fff\" opacity=\".25\"/></svg></span></span><span class=\"a \" style=\"left:262px;top:90.4px;\"><span class=\"sway\" style=\"transform-origin:50% 100%\"><svg width=\"18\" height=\"28\" viewBox=\"0 0 30 46\"><rect x=\"13\" y=\"26\" width=\"4\" height=\"20\" rx=\"2\" fill=\"#B98A5E\"/><circle cx=\"15\" cy=\"16\" r=\"14\" fill=\"#7BCB9F\"/><circle cx=\"10\" cy=\"12\" r=\"4\" fill=\"#fff\" opacity=\".25\"/></svg></span></span>",
@@ -31,6 +31,6 @@ const GULL = "<span class=\"a dr\" style=\"top:34px;left:0;--d:16s;animation-del
 export function sceneHtml(night, bird) {
   const k = Math.floor(Date.now() / 36e5); // changes every hour
   if (night) return `<div class="scene night" aria-hidden="true"><div class="scene-in">${NIGHT}</div></div>`;
-  const g = GROUND[k % GROUND.length], s = SKY[(k + Math.floor(k / GROUND.length)) % SKY.length];
-  return `<div class="scene" aria-hidden="true"><div class="scene-in">${s}${g}${bird ? GULL : ''}</div></div>`;
+  const all = [GULL, ...GROUND, ...SKY]; // one design at a time, a different one every hour
+  return `<div class="scene" aria-hidden="true"><div class="scene-in">${all[k % all.length]}</div></div>`;
 }
