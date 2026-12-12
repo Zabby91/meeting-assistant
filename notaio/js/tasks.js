@@ -267,3 +267,58 @@ export function buildTasksPrompt(groups) {
   L.push('', 'Reply in Italian.');
   return L.join('\n');
 }
+
+// ---- "Sistema con Claude": Claude corrects what speech recognition mis-heard, line by line. ----
+// Long meetings are split in parts so that Claude's reply never gets cut off.
+const FIX_WORDS = 4500;
+export function fixParts(m) {
+  const parts = []; let cur = [], n = 0;
+  for (const s of m.segments || []) {
+    const w = (s.text || '').split(/\s+/).length;
+    if (cur.length && n + w > FIX_WORDS) { parts.push(cur); cur = []; n = 0; }
+    cur.push(s); n += w;
+  }
+  if (cur.length) parts.push(cur);
+  return parts;
+}
+export function buildFixPrompt(m, part, of) {
+  const segs = fixParts(m)[part] || [];
+  const L = [];
+  L.push('Below is the transcript of a meeting in Italian' + (m.title ? ` ("${m.title}")` : '') + (of > 1 ? `, part ${part + 1} of ${of}` : '') + '. I am Filippo, an Italian notary. It was made by automatic speech recognition on a phone, which mis-hears a lot: words run together or split ("Arna Semblea" = "all\'assemblea"), similar-sounding words ("mesi" = "mezzi", "ascenti" = "assenti", "in formo" = "informo", "asionisti" = "azionisti", "sub delegue" = "subdeleghe"), names, numbers and legal terms.');
+  L.push('');
+  L.push('Correct each line so it says what the speaker really said.');
+  L.push('Rules:');
+  L.push('- Keep every line, in the same order, with its number. Never merge, split, drop or add lines.');
+  L.push('- Fix only recognition errors, spelling and punctuation. Keep the speaker\'s own words and style: do not summarise, rephrase or tidy up the content.');
+  L.push('- Use the context of the whole meeting, the documents and the names below to fix names, companies, figures and legal terms.');
+  L.push('- Numbers: speech recognition mixes digits and words and breaks big numbers ("350 nove mila", "2 miliardi, 735 milioni, 670.475.566"). Rebuild each amount as the speaker said it and write it in digits with Italian separators (359.000; euro 2.735.670.475,56), percentages as 12,5%, dates as 12 dicembre 2026.');
+  L.push(LEGAL);
+  L.push('- Where a passage is impossible to recover, keep your best guess and add [?] after it.');
+  L.push('- Who speaks: each line starts with a speaker code (P1, P2...) guessed from the voice, often wrong (sometimes everyone is P1). Fix it from the content: turn-taking ("Grazie, Presidente", "do la parola a..."), people introducing themselves, answers to questions. Keep the code when the content gives no reason to change it. Use the existing codes; a new speaker gets the next free number. Use codes only, never names.');
+  L.push('- Drop nothing, but if a line is clearly invented by the recogniser on silence (for example a lone "Ciao!" or "Grazie." far from any speech, or "Sottotitoli a cura di..."), reply with that line as "#12 P1: [—]".');
+  L.push('- Reply with the corrected lines only, one per line, in exactly this form, with no text before or after:');
+  L.push('#12 P2: corrected text of line 12');
+  L.push('');
+  if (m.kind) L.push('Type of matter: ' + m.kind + '.');
+  if ((m.about || '').trim()) L.push('What the meeting is about: ' + m.about.trim().replace(/\s+/g, ' '));
+  const names = Object.entries(m.speakers || {}).filter(([, x]) => x && !/^Persona \d+$/.test(x)).map(([k, x]) => `P${+k + 1} = ${x}`);
+  if (names.length) L.push('Speakers already named (keep their codes): ' + names.join(', ') + '.');
+  if ((m.attendees || []).length) L.push('Expected in the meeting: ' + m.attendees.map((a) => a.name || a).join(', ') + '.');
+  // document text helps with names and figures; keep it short
+  let doc = '';
+  for (const s of getSlides(m)) { const t = ((s.title || '') + ' ' + (s.text || '')).replace(/\s+/g, ' ').trim(); if (t) doc += `[${s.n}] ${t}\n`; if (doc.length > 4000) break; }
+  if (doc) { L.push(''); L.push('=== DOCUMENTS (for names and terms) ==='); L.push(doc.slice(0, 4000).trim()); }
+  L.push('');
+  L.push('=== TRANSCRIPT ===');
+  for (const s of segs) L.push(`#${s.id} P${s.spk + 1}: ${s.text}`);
+  return L.join('\n');
+}
+// Reply "#12 P2: text" lines -> Map(id -> { text, spk }). Tolerates bullets, bold and code fences; the speaker code is optional.
+export function parseFixReply(text) {
+  const out = new Map();
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const mm = raw.replace(/\*\*/g, '').replace(/^[\s>*\-•`]+/, '').match(/^#\s*(\d+)\s*[\].:)\-–]?\s*(?:P\s*(\d{1,2})\s*[:\-–]\s*)?(.+)$/i) || raw.replace(/^[\s>*\-•`]+/, '').match(/^(\d+)\s*[\].:)\-–]?\s*(?:P\s*(\d{1,2})\s*[:\-–]\s*)?(.+)$/i);
+    if (mm) out.set(+mm[1], { text: mm[3].trim(), spk: mm[2] ? +mm[2] - 1 : null });
+  }
+  return out;
+}
