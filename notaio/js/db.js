@@ -44,7 +44,7 @@ export const db = {
     return all.sort((a, b) => b.createdAt - a.createdAt);
   },
   async getMeeting(id) { return wrap((await store('meetings')).get(id)); },
-  // fromSync: a copy that came from Google Drive, so keep its time stamp and don't sync it straight back
+  // fromSync: a copy that came from OneDrive, so keep its time stamp and don't sync it straight back
   async putMeeting(m, { fromSync } = {}) {
     if (!fromSync) m.updatedAt = Date.now();
     const r = await wrap((await store('meetings', 'readwrite')).put(m));
