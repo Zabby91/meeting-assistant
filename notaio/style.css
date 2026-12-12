@@ -778,3 +778,5 @@ input[type=range] { accent-color: var(--acc-t); }
 .step .num { font: 400 34px/1 var(--serif); color: var(--acc-t); width: 26px; flex: none; }
 .step b { display: block; font-size: 17px; font-weight: 600; margin-bottom: 4px; }
 .step textarea { min-height: 90px; margin-top: 6px; }
+.tabs.t5 { grid-template-columns: repeat(5, auto); } .tabs.t5 button { font-size: 12.5px; padding: 9px 4px; }
+.sumempty { margin-top: 40px; display: grid; gap: 14px; }

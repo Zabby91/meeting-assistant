@@ -552,15 +552,15 @@ function renderMeeting() {
   const m = S.m;
   if (S.tab === 'record' && !S.rec && !m.samples && !(m.segments || []).length) return renderPrep(m);
   const nT = (m.tasks || []).filter((t) => !t.done).length;
-  const tabs = [['record', 'Registra'], ['transcript', 'Testo'], ['slides', 'Documenti'], ['tasks', 'To-do' + (nT ? `<span class="badge">${nT}</span>` : '')]];
-  const body = { record: tabRecord, transcript: tabTranscript, slides: tabSlides, tasks: tabTasks }[S.tab]();
+  const tabs = [['record', 'Registra'], ['transcript', 'Testo'], ['slides', 'Documenti'], ['summary', 'Riassunto'], ['tasks', 'To-do' + (nT ? `<span class="badge">${nT}</span>` : '')]];
+  const body = { record: tabRecord, transcript: tabTranscript, slides: tabSlides, summary: tabSummary, tasks: tabTasks }[S.tab]();
   const ids = spkIds(m);
   const sub = [m.kind || '', new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }), ids.length ? ids.map((i) => spkName(m, i)).join(', ') : ''].filter(Boolean).join(' · ');
   app.innerHTML = `<div class="page"><div class="top">
       <div class="row"><button class="iconbtn" data-act="home" aria-label="Back" ${S.rec ? 'disabled' : ''}>${ICON.back}</button>
         <div class="ttl" data-act="rename"><b>${esc(m.title)}</b><span>${esc(sub)}</span></div>
         <button class="iconbtn" data-act="menu" aria-label="Altro">${ICON.more}</button></div>
-      <div class="tabs">${tabs.map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
+      <div class="tabs t5">${tabs.map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
     </div>${body}</div>`;
   hydrate();
   nowId = null;
@@ -758,9 +758,12 @@ function tabSlides() {
   return h;
 }
 
-function summaryCard(m) {
-  const sm = m.summary || []; if (!sm.length) return '';
-  return `<div class="sumcard"><div class="lab">Riassunto</div>${sm.map((x) => `<p>${esc(x)}</p>`).join('')}<button class="ghost" data-act="copysummary">Copia il riassunto</button></div>`;
+function tabSummary() {
+  const m = S.m, sm = m.summary || [];
+  if (!(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Prima serve il testo della riunione.</p>`;
+  if (!sm.length) return `<div class="sumempty"><p class="dim center">Il riassunto lo scrive Claude, insieme ai to-do.</p><button class="primary wide" data-act="tab" data-tab="tasks">Crea riassunto e to-do</button></div>`;
+  return `<div class="sumcard"><div class="lab">Riassunto</div>${sm.map((x) => `<p>${esc(x)}</p>`).join('')}</div>
+    <button class="wide" data-act="copysummary">Copia il riassunto</button>`;
 }
 function tabTasks() {
   const m = S.m;
@@ -775,7 +778,7 @@ function tabTasks() {
   if (!has) return stepsHtml;
   const open = m.tasks.filter((t) => !t.done).length;
   const v = atViewNow(), isMe = meChecker(S.voices || []);
-  return `${summaryCard(m)}${m.tasks.length ? `<div class="mtasks"><div class="mthead"><div class="atcount"><big>${open}</big><span>to-do aperti su ${m.tasks.length}<small>Tocca l'orario per riascoltare</small></span></div>${viewSwitch(v)}</div>
+  return `${m.tasks.length ? `<div class="mtasks"><div class="mthead"><div class="atcount"><big>${open}</big><span>to-do aperti su ${m.tasks.length}<small>Tocca l'orario per riascoltare</small></span></div>${viewSwitch(v)}</div>
     <div class="atgroup">${taskInner(m, m.tasks, v, isMe, true)}</div></div>
     <button class="primary wide" data-act="multiprompt">Chiedi a Claude di farli</button>
     <button class="wide" data-act="copytasks">Copia i to-do</button>` : '<p class="dim center">Nessun to-do in questa riunione.</p>'}
@@ -1525,7 +1528,7 @@ const actions = {
     if (prev.length && !confirm(`Sostituire i ${prev.length} to-do di prima?`)) { S.m.tasks = prev; return; }
     const ct = titleFromReply(txt); if (ct && !S.m.titleManual) { S.m.title = ct; S.m.titleFrom = 'claude'; }
     if (sm) S.m.summary = sm;
-    S.m.tasks = tasks; await save(); toast(tasks.length ? tasks.length + ' to-do creati' : 'Riassunto creato'); render(); window.scrollTo(0, 0);
+    S.m.tasks = tasks; await save(); toast(sm ? 'Riassunto e ' + tasks.length + ' to-do creati' : tasks.length + ' to-do creati'); if (sm) S.tab = 'summary'; render(); window.scrollTo(0, 0);
   },
   async toggle(el) { const t = S.m.tasks.find((x) => x.id == el.dataset.id); t.done = el.checked; await save(); el.closest('.task').classList.toggle('done', t.done); },
   // Pick several tasks and copy one prompt that asks Claude to handle them together.
