@@ -779,6 +779,23 @@ function applyFix(m, map) {
   for (const s of m.segments) if (!m.speakers[s.spk]) m.speakers[s.spk] = 'Persona ' + (s.spk + 1);
   return { n, moved, gone, nd: doubtCount(m) };
 }
+// All doubtful words in transcript order, and the fix sheet for one of them (with "next" to step through them).
+function doubtList(m) { const L = []; for (const s of m.segments || []) [...s.text.matchAll(DOUBT)].forEach((_, k) => L.push({ id: s.id, k })); return L; }
+function openDoubt(id, k) {
+    const m = S.m, s = m.segments.find((x) => x.id === id); if (!s) return;
+    const mm = [...s.text.matchAll(DOUBT)][k]; if (!mm) return;
+    const L = doubtList(m), pos = L.findIndex((d) => d.id === id && d.k === k);
+    document.querySelector(`.doubt[data-id="${id}"][data-k="${k}"]`)?.scrollIntoView({ block: 'center' });
+    jump(Math.max(0, s.start - 1));
+    S.doubtAt = { id: s.id, k };
+    const ctx = esc(plain(s.text.slice(0, mm.index), false)) + `<b class="doubt">${esc(mm[1])}</b>` + esc(plain(s.text.slice(mm.index + mm[0].length), false));
+    sheet(`<h2>Da controllare <span class="dim small">${pos + 1} di ${L.length}</span></h2><p class="small dim">Claude non è sicuro della parte in rosso. Ascolta e correggi se serve.</p>
+      <div class="wsquote">“${ctx}”<small>${fmtTime(s.start)} · ${esc(spkName(m, s.spk))}</small></div>
+      <button class="wide" data-act="jump" data-t="${Math.max(0, s.start - 1)}">▶ Riascolta</button>
+      <label class="small dim" for="doubtfix">Testo giusto (l'audio si ferma quando scrivi)</label><input id="doubtfix" type="text" value="${esc(mm[1])}" autocomplete="off">
+      <div class="row"><button data-act="doubtok">È giusto</button><button class="primary grow" data-act="doubtsave">Salva</button></div>
+      ${L.length > 1 ? `<button class="wide" data-act="doubtskip">Prossimo ›</button>` : ''}`);
+}
 // One copy, one paste: Claude corrects the text, then writes verbale, summary, critical points and to-dos.
 function allCard() {
   return `<div class="allcard"><p>Claude <b>corregge il testo</b>, poi scrive <b>verbale</b>, <b>riassunto</b>, <b>punti critici</b> e <b>to-do</b>. Tutto in una volta.</p>
@@ -1474,18 +1491,8 @@ const actions = {
     toast(['Fatto: ' + got.join(', '), left, fx && fx.nd ? fx.nd + (fx.nd === 1 ? ' punto da controllare' : ' punti da controllare') + ' nel Testo' : ''].filter(Boolean).join('. '), 5000);
   },
   // ---- doubtful words: listen again, then confirm or correct; the correction reaches verbale, summary, to-dos ----
-  doubt(el) {
-    const m = S.m, s = m.segments.find((x) => x.id == el.dataset.id); if (!s) return;
-    const k = +el.dataset.k, mm = [...s.text.matchAll(DOUBT)][k]; if (!mm) return;
-    jump(Math.max(0, s.start - 1));
-    S.doubtAt = { id: s.id, k };
-    const ctx = esc(plain(s.text.slice(0, mm.index), false)) + `<b class="doubt">${esc(mm[1])}</b>` + esc(plain(s.text.slice(mm.index + mm[0].length), false));
-    sheet(`<h2>Da controllare</h2><p class="small dim">Claude non è sicuro della parte in rosso. Ascolta e correggi se serve.</p>
-      <div class="wsquote">“${ctx}”<small>${fmtTime(s.start)} · ${esc(spkName(m, s.spk))}</small></div>
-      <button class="wide" data-act="jump" data-t="${Math.max(0, s.start - 1)}">▶ Riascolta</button>
-      <label class="small dim" for="doubtfix">Testo giusto (l'audio si ferma quando scrivi)</label><input id="doubtfix" type="text" value="${esc(mm[1])}" autocomplete="off">
-      <div class="row"><button data-act="doubtok">È giusto</button><button class="primary grow" data-act="doubtsave">Salva</button></div>`);
-  },
+  doubt(el) { openDoubt(+el.dataset.id, +el.dataset.k); },
+  doubtskip() { audio.pause(); const L = doubtList(S.m), i = L.findIndex((d) => d.id === S.doubtAt?.id && d.k === S.doubtAt?.k); if (L.length) openDoubt(L[(i + 1) % L.length].id, L[(i + 1) % L.length].k); },
   doubtok() { audio.pause(); return actions.doubtsave(null, true); },
   async doubtsave(el, keep = false) {
     audio.pause();
@@ -1505,8 +1512,11 @@ const actions = {
     if (m.issues) for (const it of m.issues) { it.issue = fix(it.issue, 'punti critici'); it.prompt = fix(it.prompt, 'punti critici'); }
     S.doubtAt = null;
     await save(); closeSheet(); render();
+    // straight on to the next doubtful word, if any
+    const L = doubtList(m), pos = doubtList(m).findIndex((d) => d.id > at.id || (d.id === at.id && d.k >= at.k));
+    if (L.length) setTimeout(() => openDoubt(L[pos < 0 ? 0 : pos].id, L[pos < 0 ? 0 : pos].k), 350);
     const changed = !keep && nw !== old;
-    toast(where.size ? `Corretto anche in: ${[...where].join(', ')}` : changed && (m.verbale || (m.summary || []).length) ? 'Corretto nel testo. Se cambia il senso, rifai verbale o riassunto' : keep ? 'Confermato' : 'Corretto', 4000);
+    toast(where.size ? `${keep ? 'Confermato' : 'Corretto'} anche in: ${[...where].join(', ')}` : changed && (m.verbale || (m.summary || []).length) ? 'Corretto nel testo. Se cambia il senso, rifai verbale o riassunto' : keep ? 'Confermato' : 'Corretto', 4000);
   },
   doubtnext() {
     const s = (S.m.segments || []).find((x) => /\{\?[\s\S]*?\?\}/.test(x.text)); if (!s) return;
