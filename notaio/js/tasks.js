@@ -26,7 +26,9 @@ export function buildPrompt(m) {
   L.push('Each transcript line looks like: [hh:mm:ss] Speaker {slide N}: text. The {slide N} tag is the document (a page of a PDF, or a photo of a paper) the app believes was being discussed; it can be wrong or missing, so use what people actually say to decide which document a task is about.');
   L.push('');
   L.push('Reply with ONLY a JSON object in a ```json code block, with no text before or after, shaped like this:');
-  L.push('{"title": "a short name for this meeting, 3 to 6 words, about its main topic", "tasks": [ ...one object per task... ]}');
+  L.push('{"title": "a short name for this meeting, 3 to 6 words, about its main topic", "summary": ["...", "..."], "tasks": [ ...one object per task... ]}');
+  L.push('');
+  L.push('"summary" is the summary of the meeting: 3 to 6 short sentences in plain Italian, each one a separate string. Say what was discussed, what was decided, and what is still open. No legal jargon beyond what was said, nothing that was not said.');
   L.push('');
   L.push('Each task object:');
   L.push('{"task": "clear instruction, starting with a verb", "slide": 7, "time": "00:12:34", "owner": "who should do it, or null", "requested_by": "speaker name or null", "quote": "a few words actually said"}');
@@ -37,7 +39,7 @@ export function buildPrompt(m) {
   L.push('- One task per distinct action. Do not merge actions about different documents.');
   L.push('- The transcript was made by automatic speech recognition, so fix obvious mis-hearings using the document text and normal Italian legal vocabulary.');
   L.push('- Write the tasks and the title in Italian.');
-  L.push('- The title must come before the tasks in the JSON, and must not be a date or the word "meeting" alone.');
+  L.push('- The title and the summary must come before the tasks in the JSON. The title must not be a date or the word "meeting" alone.');
   L.push('');
   const people = [...new Set([...(m.attendees || []).map((a) => a.name), ...Object.values(m.speakers || {}).filter((n) => !/^(speaker|persona) \d+$/i.test(n))])];
   if (people.length) { L.push('People in the meeting: ' + people.join(', ') + '. Use these spellings for names.'); L.push(''); }
@@ -72,6 +74,8 @@ export function parseReply(text, m) {
     const fence = src.match(/```(?:json)?\s*([\s\S]*?)```/i);
     const cands = [];
     if (fence) cands.push(fence[1]);
+    const oa = src.indexOf('{'), ob = src.lastIndexOf('}');
+    if (oa >= 0 && ob > oa) cands.push(src.slice(oa, ob + 1));
     const a = src.indexOf('['), b = src.lastIndexOf(']');
     if (a >= 0 && b > a) cands.push(src.slice(a, b + 1));
     for (const c of cands) {
