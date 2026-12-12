@@ -768,3 +768,4 @@ input[type=range] { accent-color: var(--acc-t); }
 .kinds > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .kinds button { background: transparent; color: var(--txt); border: 1px solid var(--line); border-radius: 999px; padding: 9px 14px; font-size: 13px; font-weight: 500; min-height: 40px; }
 .kindtag { display: inline-block; font-size: 11px; font-weight: 600; color: var(--acc-t); border: 1px solid var(--acc-line); border-radius: 999px; padding: 3px 9px; margin-left: 6px; vertical-align: middle; }
+.brandlogo { height: 48px; width: auto; display: block; }

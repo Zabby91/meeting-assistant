@@ -243,7 +243,7 @@ async function renderHome() {
   const nextCard = next ? `<button class="nextcard" data-act="open" data-id="${next.id}"><span class="lab">${next.when ? 'Prossima · ' + new Date(next.when).toLocaleString('it-IT', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : 'Da registrare'}</span><b>${esc(next.title)}</b><span class="sub">${[next.kind || '', (next.attendees || []).length ? `${next.attendees.length} ${next.attendees.length === 1 ? 'persona' : 'persone'}` : '', hasDeck(next) ? 'documento caricato' : ''].filter(Boolean).join(' · ') || 'Pronta da registrare'}</span></button>` : '';
   const recent = S.list.filter((m) => m !== next).slice(0, 5);
   app.innerHTML = `<div class="page home">
-    <div class="homebar"><div class="brand" aria-label="ZNR Notai"><span class="znr">Z<i>N</i>R</span><span class="notai">Notai</span></div><button class="iconbtn sqbtn" data-act="homemenu" aria-label="Menu: voci e impostazioni">${ICON.dots}</button></div>
+    <div class="homebar"><img class="brandlogo" src="icons/znr-logo.png" alt="ZNR Notai" width="96" height="48"><button class="iconbtn sqbtn" data-act="homemenu" aria-label="Menu: voci e impostazioni">${ICON.dots}</button></div>
     <div class="lab datelab">${esc(dateLbl)}</div>
     <h1>Le tue<br><em>riunioni</em></h1>
     ${crashNote ? `<div class="warn">${esc(crashNote)}</div>` : ''}
