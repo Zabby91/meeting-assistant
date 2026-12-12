@@ -769,3 +769,26 @@ input[type=range] { accent-color: var(--acc-t); }
 .kinds button { background: transparent; color: var(--txt); border: 1px solid var(--line); border-radius: 999px; padding: 9px 14px; font-size: 13px; font-weight: 500; min-height: 40px; }
 .kindtag { display: inline-block; font-size: 11px; font-weight: 600; color: var(--acc-t); border: 1px solid var(--acc-line); border-radius: 999px; padding: 3px 9px; margin-left: 6px; vertical-align: middle; }
 .brandlogo { height: 48px; width: auto; display: block; }
+/* summary + three big steps */
+.sumcard { border: 1px solid var(--line); border-radius: 16px; padding: 16px; margin: 14px 0; }
+.sumcard p { font: 400 17px/1.45 var(--serif); margin: 10px 0 0; }
+.sumcard button.ghost { padding: 10px 0 0; font-size: 14px; }
+.steps3 { margin-top: 14px; } .stepsintro { font-size: 15px; color: var(--dim); margin: 0 0 8px; }
+.step { display: flex; gap: 14px; padding: 16px 0; border-top: 1px solid var(--line); }
+.step .num { font: 400 34px/1 var(--serif); color: var(--acc-t); width: 26px; flex: none; }
+.step b { display: block; font-size: 17px; font-weight: 600; margin-bottom: 4px; }
+.step textarea { min-height: 90px; margin-top: 6px; }
+.tabs.t5 { grid-template-columns: repeat(5, auto); } .tabs.t5 button { font-size: 12.5px; padding: 9px 4px; }
+.sumempty { margin-top: 40px; display: grid; gap: 14px; }
+.issuelab { margin: 26px 0 4px; }
+.issue { border-top: 1px solid var(--line); padding: 14px 0; } .issue p { font: 400 17px/1.4 var(--serif); margin: 0 0 10px; }
+.ttsw { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: 12px 0; border-radius: 14px; background: var(--panel); }
+.ttsw button { background: none; color: var(--dim); padding: 9px; font-size: 14px; font-weight: 600; border-radius: 10px; }
+.ttsw button.on { background: var(--card2); color: var(--txt); }
+.sumcard.verb p { font-size: 16px; }
+/* Wide screens (open Galaxy Z Fold, tablets): bigger type, centred sheets */
+@media (min-width: 600px) {
+  #app, #sheet-body, #toast { zoom: 1.18; }
+  #sheet-body { max-width: 640px; margin-left: auto; margin-right: auto; left: 0; right: 0; }
+}
+@media (max-width: 359px) { .tabs.t5 button { font-size: 12px; padding: 9px 3px; } }

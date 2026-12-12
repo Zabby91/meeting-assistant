@@ -41,3 +41,15 @@ export function titleFromReply(text) {
   if (!m) return null;
   try { return JSON.parse('"' + m[1] + '"').trim() || null; } catch { return m[1].trim(); }
 }
+
+// The summary Claude put in its reply ({"title", "summary": ["...", "..."], "tasks"}): an array of short sentences, or null.
+export function summaryFromReply(text) {
+  const clean = text.replace(/[“”]/g, '"');
+  const a = clean.search(/"summary"\s*:/); if (a < 0) return null;
+  const rest = clean.slice(a).replace(/^"summary"\s*:\s*/, '');
+  try {
+    if (rest[0] === '[') { const v = JSON.parse(rest.slice(0, rest.indexOf(']') + 1)); const out = v.map((x) => String(x).trim()).filter(Boolean); return out.length ? out.slice(0, 10) : null; }
+    const m = rest.match(/^"((?:[^"\\]|\\.)*)"/); if (!m) return null;
+    const t = JSON.parse('"' + m[1] + '"').trim(); return t ? t.split(/\n+|(?<=[.!?])\s+(?=[A-ZÀ-Ý])/).map((x) => x.trim()).filter(Boolean) : null;
+  } catch { return null; }
+}
