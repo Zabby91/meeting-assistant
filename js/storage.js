@@ -14,7 +14,7 @@ export async function listModels() {
   const out = {};
   if (!self.caches) return [];
   for (const name of await caches.keys()) {
-    if (name.startsWith('ma-')) continue; // the app itself
+    if ((name.startsWith('ma-') || name.startsWith('nt-'))) continue; // the app itself
     const c = await caches.open(name);
     for (const req of await c.keys()) {
       const m = req.url.match(/huggingface\.co\/([^/]+\/[^/]+)\/resolve\//);
@@ -29,7 +29,7 @@ export async function listModels() {
 export async function deleteModels(ids) {
   let n = 0;
   for (const name of await caches.keys()) {
-    if (name.startsWith('ma-')) continue;
+    if ((name.startsWith('ma-') || name.startsWith('nt-'))) continue;
     const c = await caches.open(name);
     for (const req of await c.keys()) {
       const m = req.url.match(/huggingface\.co\/([^/]+\/[^/]+)\/resolve\//);

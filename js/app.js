@@ -26,6 +26,11 @@ const MODELS = [
 ];
 const LANGS = [['auto', 'Auto-detect'], ['english', 'English'], ['italian', 'Italiano'], ['french', 'Français'], ['german', 'Deutsch'], ['spanish', 'Español']];
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const ANDROID = /Android/i.test(navigator.userAgent);
+// Android Chrome offers its own install prompt: keep it for the Install button on Home.
+let installPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; if (S.view === 'home') render(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; if (S.view === 'home') render(); });
 // iPhones start on the lightest, safest setup; it can be raised in Settings once it works.
 const settings = Object.assign(IOS ? { model: MODELS[0][0], language: 'auto', neural: false, gpu: false, coi: true, voices: true } : { model: MODELS[1][0], language: 'auto', neural: false, gpu: true, coi: true, voices: true }, JSON.parse(localStorage.getItem('settings') || '{}'));
 const saveSettings = () => localStorage.setItem('settings', JSON.stringify(settings));
@@ -237,7 +242,10 @@ async function renderHome() {
     <h1>Your<br><span class="lt">Meetings</span></h1>
     ${sunPath(S.list)}
     ${crashNote ? `<div class="warn">${esc(crashNote)}</div>` : ''}
-    ${standalone ? '' : `<div class="warn">Install for best results: tap <b>Share</b> then <b>Add to Home Screen</b>, and open the app from its icon.</div>`}
+    ${standalone ? '' : ANDROID
+      ? (installPrompt ? `<div class="warn">Install the app for best results, then open it from its icon.<br><button class="primary" style="margin-top:10px" data-act="install">Install the app</button></div>`
+        : `<div class="warn">Install for best results: in Chrome tap <b>⋮</b> then <b>Add to Home screen</b> (or <b>Install app</b>), and open the app from its icon.</div>`)
+      : `<div class="warn">Install for best results: tap <b>Share</b> then <b>Add to Home Screen</b>, and open the app from its icon.</div>`}
     <div class="carousel"><button class="mcard plan" data-act="plan" aria-label="Prepare a future meeting"><span class="plus">${ICON.plus}</span><span>Prepare a meeting</span></button>${cards.map((m, i) => mcard(m, i)).join('')}${S.list.length > 30 ? `<button class="mcard plan" data-act="allmeetings"><span>See all ${S.list.length}</span></button>` : ''}</div>
     <div class="stats">
       <button class="stat" data-act="alltasks"><big>${open}</big><span>open task${open === 1 ? '' : 's'} ›</span></button>
@@ -647,7 +655,7 @@ function tabRecord() {
           <div class="stepper"><button data-act="slide-" aria-label="Previous slide">−</button><b id="cur">${S.curSlide ? 'Slide ' + S.curSlide : 'Not set'}</b><button data-act="slide+" aria-label="Next slide">+</button></div></div>` : ''}
         <h2 style="margin-top:4px">Slides snapped</h2>
         <div id="snaps">${snapsHtml(m) || '<p class="small dim">None yet. Tap Snap slide when a new slide is on screen.</p>'}</div>
-        <p class="small dim center" style="margin-top:20px">${wake.supported ? 'The screen stays on while recording.' : 'Set Auto-Lock to Never: this iPhone cannot keep the screen on automatically.'} Do not lock the phone or switch apps: iOS stops the microphone.</p>
+        <p class="small dim center" style="margin-top:20px">${wake.supported ? 'The screen stays on while recording.' : ANDROID ? 'Set the screen timeout to the longest: this phone cannot keep the screen on automatically.' : 'Set Auto-Lock to Never: this iPhone cannot keep the screen on automatically.'} ${ANDROID ? 'Keep this app open and the screen on until you stop.' : 'Do not lock the phone or switch apps: iOS stops the microphone.'}</p>
       </div>
       <div class="livebar"><button class="snapbtn" data-act="snap">Snap slide<span class="sq">${ICON.cam}</span></button><button class="stopbtn" data-act="stop" aria-label="Stop recording"><i></i></button></div>`;
   }
@@ -770,7 +778,7 @@ function tick() {
   if (t) fx.timer(t, fmtTime(S.rec.seconds));
   if (mt) mt.style.width = Math.min(100, S.rec.level * 160) + '%';
   if (w) {
-    const msg = S.rec.interrupted ? '<div class="warn">Recording is paused by iOS (call, lock or app switch). Tap anywhere to resume.</div>' : '';
+    const msg = S.rec.interrupted ? `<div class="warn">Recording is paused by ${ANDROID ? 'the phone' : 'iOS'} (call, lock or app switch). Tap anywhere to resume.</div>` : '';
     if (w.innerHTML !== msg) w.innerHTML = msg;
   }
 }
@@ -1118,7 +1126,7 @@ const actions = {
       <p class="small"><b>Kept:</b> the transcript, who said what, the to-do list, the slides and slide photos, and which slide each line belongs to.</p>
       <p class="small"><b>Gone for good:</b> the recording. You can no longer play it, tap a line or a task to hear that moment, transcribe it again, re-run speaker detection, or save a voice from this meeting. Check the transcript and the speaker names first, because you cannot listen back to fix them later.</p>
       <p class="small dim">Voices you already saved stay saved. But the Voices check uses clips from meetings that still have their audio, so check the voices from this meeting first if you want to.</p>
-      <p class="small dim">If the recording came from Voice Memos, the original is still in Voice Memos or Files unless you delete it there.</p>
+      <p class="small dim">${ANDROID ? 'If the recording came from your recorder app, the original is still there unless you delete it.' : 'If the recording came from Voice Memos, the original is still in Voice Memos or Files unless you delete it there.'}</p>
       <button class="wide danger" data-act="slim2">Remove the audio</button>
       <button class="wide" data-act="closesheet">Cancel</button>`);
   },
@@ -1191,8 +1199,8 @@ const actions = {
       S.backupFile = new File([r.blob], name, { type: 'application/zip' });
       const mb = S.backupFile.size >= 1e6 ? Math.round(S.backupFile.size / 1e6) + ' MB' : Math.max(1, Math.round(S.backupFile.size / 1e3)) + ' KB';
       sheet(`<h2>Backup ready</h2><p class="small">${r.meetings} meeting${r.meetings === 1 ? '' : 's'} and ${r.voices} saved voice${r.voices === 1 ? '' : 's'}, ${mb}.</p>
-        <button class="primary wide" data-act="backupsave">Save it to Files</button>
-        <p class="small dim">In the share sheet choose Save to Files, then iCloud Drive or On My iPhone. The backup is not kept inside the app, so it is gone if you close this without saving.</p>
+        <button class="primary wide" data-act="backupsave">${ANDROID ? 'Save or share it' : 'Save it to Files'}</button>
+        <p class="small dim">${ANDROID ? 'In the share sheet choose Drive, or Files to keep it on the phone.' : 'In the share sheet choose Save to Files, then iCloud Drive or On My iPhone.'} The backup is not kept inside the app, so it is gone if you close this without saving.</p>
         <button class="ghost wide" data-act="closesheet">Close</button>`);
     } catch (e) { console.error(e); closeSheet(); toast('Could not make the backup: ' + e.message, 6000); }
     finally { wake.off(); }
@@ -1296,8 +1304,9 @@ const actions = {
     render(); processMeeting();
   },
   process() { closeSheet(); return processMeeting(); },
+  async install() { const p = installPrompt; if (!p) return; installPrompt = null; p.prompt(); try { await p.userChoice; } catch {} render(); },
   pastetranscript() {
-    sheet(`<h2>Paste the transcript</h2><p class="small dim">For example from Voice Memos: open the recording, tap •••, View Transcript, then Copy Transcript. Without times in the text, each line gets an approximate time.</p>
+    sheet(`<h2>Paste the transcript</h2><p class="small dim">${ANDROID ? 'For example from your recorder app: open the recording, show its transcript, copy the text (or share it straight to Meetings).' : 'For example from Voice Memos: open the recording, tap •••, View Transcript, then Copy Transcript.'} Without times in the text, each line gets an approximate time.</p>
       <textarea id="pasted" placeholder="Paste the transcript text"></textarea>
       <div class="row"><button data-act="pastetranscript1">Paste</button><button class="primary grow" data-act="pastetranscript2">Use this transcript</button></div>`);
   },
@@ -1718,9 +1727,8 @@ async function appendFile(m, f) {
     processMeeting();
   } catch (err) { console.error(err); delete m._append; await db.putMeeting(m); wake.off(); render(); toast('Could not add that audio file: ' + (err?.message || err), 5000); }
 }
-$('#file-audio').onchange = async (e) => {
-  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
-  const m = S.m;
+$('#file-audio').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importInto(S.m, f); };
+async function importInto(m, f) {
   const append = !!S.appendFile && m.samples > 0 && !m.textOnly; S.appendFile = false;
   if (append) return appendFile(m, f);
   try {
@@ -1747,11 +1755,34 @@ $('#file-audio').onchange = async (e) => {
       sheet(`<h2>Audio imported</h2><p class="small dim">How do you want the transcript?</p>
         <button class="primary wide" data-act="process">Transcribe on this phone</button>
         <button class="wide" data-act="pastetranscript">Paste a transcript I already have</button>
-        <p class="small dim">Tip: recordings made in Voice Memos with a transcript are picked up automatically when the transcript is saved in the file.</p>`);
+        <p class="small dim">${ANDROID ? 'Tip: if your recorder app made a transcript, copy it and choose Paste: it is quicker than transcribing.' : 'Tip: recordings made in Voice Memos with a transcript are picked up automatically when the transcript is saved in the file.'}</p>`);
     }
   }
   catch (err) { console.error(err); toast('Could not read that audio file: ' + (err?.message || err), 5000); }
-};
+}
+
+// Shared from another app (Android share sheet, see manifest share_target and sw.js): a recording, a transcript, or both.
+async function receiveShare() {
+  const u = new URL(location.href); if (!u.searchParams.has('shared')) return false;
+  history.replaceState(null, '', u.pathname);
+  let file = null, text = '';
+  try {
+    const c = await caches.open('ma-share');
+    const meta = await c.match('meta'); const info = meta ? await meta.json() : {};
+    const fr = await c.match('file'); if (fr) file = new File([await fr.blob()], info.name || 'shared-audio', { type: info.type || '' });
+    text = [info.title, info.text].filter(Boolean).join('\n').trim();
+    await caches.delete('ma-share');
+  } catch (e) { console.warn('share', e); }
+  if (!file && text.length < 20) { toast('Nothing to import from that share', 4000); return false; }
+  await actions.new();
+  const m = S.m;
+  if (file) await importInto(m, file);
+  if (text.length >= 20) {
+    if (file && m.segments?.length) return true; // the file already carried its own transcript
+    closeSheet(); actions.pastetranscript(); $('#pasted').value = text;
+  }
+  return true;
+}
 
 window.addEventListener('beforeunload', (e) => { if (S.rec || S.job) { e.preventDefault(); e.returnValue = ''; } });
 window.addEventListener('pagehide', () => { if (S.rec) S.rec.flush(); });
@@ -1783,4 +1814,4 @@ const syncBoot = initSync({
     if (!typing && $('#sheet').hidden) render();
   },
 });
-if (!syncBoot.redirecting) render();
+if (!syncBoot.redirecting) { render(); receiveShare(); }
