@@ -1,5 +1,6 @@
 // Import an existing recording without loading it all into memory.
 // MP4 / M4A (Voice Memos, Teams, Zoom): read the AAC frames straight from the file and decode ~30 s at a time.
+// MP3: walk the frames and decode ~30 s at a time.
 // Anything else: decode in one go (fine for short files only).
 import { db, SR } from './db.js';
 
@@ -170,7 +171,7 @@ async function importMp4WebCodecs(m, file, info, onProgress) {
       if (fail) throw fail;
       const ready = out; out = [];
       for (const o of ready) await w.push(o);
-      if ((i / per) % 8 === 0) onProgress(`Reading audio… ${Math.round((j / info.n) * 100)}%`);
+      if ((i / per) % 8 === 0) onProgress(`Leggo l'audio… ${Math.round((j / info.n) * 100)}%`);
     }
     await dec.flush();
     if (fail) throw fail;
@@ -212,15 +213,86 @@ async function importMp4(m, file, info, onProgress) {
       if (pcm.length >= want) fit.set(pcm.subarray(pcm.length - want)); else fit.set(pcm, want - pcm.length);
       await w.push(fit);
       expected += want;
-      onProgress(`Reading audio… ${Math.round((j / info.n) * 100)}%`);
+      onProgress(`Leggo l'audio… ${Math.round((j / info.n) * 100)}%`);
     }
   } finally { try { ctx.close(); } catch {} }
   await w.done();
   m.importPath = 'adts';
 }
 
+// ---- MP3 -----------------------------------------------------------------------
+// MP3 has no index, so walk the frames from the start and decode ~30 s at a time.
+// Memory stays flat, so a recording of several hours (100 MB and more) imports like a short one.
+const MP3_BR = { 13: [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], 12: [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384], 11: [0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448],
+  23: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160], 22: [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160], 21: [0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256] };
+const MP3_SR = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
+// Frame header at b[p]: { len (bytes), spf (samples), rate } or null.
+function mp3Frame(b, p) {
+  if (b[p] !== 0xff || (b[p + 1] & 0xe0) !== 0xe0) return null;
+  const ver = (b[p + 1] >> 3) & 3, lay = 4 - ((b[p + 1] >> 1) & 3), bri = b[p + 2] >> 4, sri = (b[p + 2] >> 2) & 3, pad = (b[p + 2] >> 1) & 1;
+  if (ver === 1 || lay === 4 || bri === 0 || bri === 15 || sri === 3) return null;
+  const br = MP3_BR[(ver === 3 ? 10 : 20) + lay][bri] * 1000, rate = MP3_SR[ver][sri];
+  const spf = lay === 1 ? 384 : lay === 2 || ver === 3 ? 1152 : 576;
+  const len = lay === 1 ? (Math.floor((12 * br) / rate) + pad) * 4 : Math.floor(((spf / 8) * br) / rate) + pad;
+  return len > 4 ? { len, spf, rate, key: (b[p + 1] & 0xfe) << 8 | (b[p + 2] & 0x0c) } : null;
+}
+async function importMp3(m, file, onProgress) {
+  let pos = 0;
+  const head = new Uint8Array(await file.slice(0, 10).arrayBuffer());
+  if (head[0] === 0x49 && head[1] === 0x44 && head[2] === 0x33) pos = 10 + ((head[6] & 127) << 21 | (head[7] & 127) << 14 | (head[8] & 127) << 7 | (head[9] & 127)); // ID3v2 tag
+  const WIN = 1 << 20;
+  let win = null, w0 = 0; // current window of the file and where it starts
+  const need = async (p, n) => { if (!win || p < w0 || p + n > w0 + win.length) { w0 = p; win = new Uint8Array(await file.slice(p, p + Math.max(WIN, n)).arrayBuffer()); } return p + n <= w0 + win.length; };
+  const at = async (p) => ((await need(p, 4)) ? mp3Frame(win, p - w0) : null);
+  // Find the first real frame: three good headers in a row with the same format.
+  let first = null, junk = 0;
+  for (; pos < file.size - 4 && junk < 400000; pos++, junk++) {
+    const f = await at(pos); if (!f) continue;
+    const g = await at(pos + f.len); if (!g || g.key !== f.key) continue;
+    const h = await at(pos + f.len + g.len); if (h && h.key === f.key) { first = f; break; }
+  }
+  if (!first) return false;
+  const ctx = new (AC())();
+  const w = new Writer(m);
+  const rate = first.rate, PER = 30 * rate, KEEP = 10; // KEEP: frames decoded again before each batch (MP3 frames lean on the ones before)
+  let done = 0, expected = 0, batchStart = pos, batchSamples = 0;
+  const tail = []; // start offsets of the last frames, for the overlap
+  let lead = pos;
+  const flush = async (end) => {
+    if (!batchSamples) return;
+    done += batchSamples;
+    const want = Math.round((done / rate) * SR) - expected;
+    let pcm;
+    try { pcm = await to16k(await decode(ctx, await file.slice(lead, end).arrayBuffer())); } catch { pcm = new Float32Array(0); } // a damaged stretch becomes silence
+    const fit = new Float32Array(want);
+    if (pcm.length >= want) fit.set(pcm.subarray(pcm.length - want)); else fit.set(pcm, want - pcm.length);
+    await w.push(fit); expected += want;
+    lead = tail.length ? tail[0] : end; batchStart = end; batchSamples = 0;
+    onProgress(`Leggo l'audio… ${Math.min(99, Math.round((end / file.size) * 100))}%`);
+  };
+  try {
+    let bad = 0;
+    while (pos < file.size - 4) {
+      const f = await at(pos);
+      if (!f || f.rate !== rate) { // junk between frames or a tag at the end: look for the next frame
+        if (++bad > 2000000) break;
+        pos++; continue;
+      }
+      if (pos + f.len > file.size) break;
+      tail.push(pos); if (tail.length > KEEP) tail.shift();
+      pos += f.len; batchSamples += f.spf;
+      if (batchSamples >= PER) await flush(pos);
+    }
+    await flush(Math.min(pos, file.size));
+  } finally { try { ctx.close(); } catch {} }
+  if (!done) return false;
+  await w.done();
+  m.importPath = 'mp3';
+  return true;
+}
+
 async function importWhole(m, file, onProgress) {
-  if (file.size > 60e6) throw new Error('file troppo grande per questo formato. Convertilo prima in M4A o MP4');
+  if (file.size > 60e6) throw new Error('file troppo grande per questo formato. Convertilo prima in MP3, M4A o MP4');
   const ctx = new (AC())();
   onProgress('Decodifico l\'audio…');
   let audio;
@@ -244,6 +316,9 @@ export async function importAudioFile(m, file, onProgress = () => {}) {
     try { if (await importMp4WebCodecs(m, file, info, onProgress)) return tsrp; } catch (e) { console.warn('WebCodecs import failed, using fallback', e); }
     await importMp4(m, file, info, onProgress);
     return tsrp;
+  }
+  if (!info && (/\.mp3$/i.test(file.name || '') || /mpeg|mp3/i.test(file.type || '') || file.size > 60e6)) {
+    try { if (await importMp3(m, file, onProgress)) return tsrp; } catch (e) { console.warn('MP3 import failed, decoding in one go', e); if (file.size > 60e6) throw e; if (m.samples && !m._append) { m.chunkOffsets = []; m.samples = 0; } }
   }
   await importWhole(m, file, onProgress);
   return tsrp;
