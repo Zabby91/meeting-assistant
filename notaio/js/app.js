@@ -603,20 +603,73 @@ async function renderAllTasks() {
   hydrate();
 }
 
+// Meeting page = a "portal" of big tiles (Riquadri, his pick 2026-12-12). Each tile opens its section on its own page
+// with a big "Riunione" back button. On the open Fold (wide screen) the tiles stay on the left and the section shows on the right.
+const WIDE = matchMedia('(min-width: 860px)');
+WIDE.addEventListener?.('change', () => { if (S.view === 'meeting' && !S.rec) render(); });
+const SEC = { record: 'Registrazione', transcript: 'Testo', verbale: 'Verbale', summary: 'Riassunto', tasks: 'To-do', slides: 'Documenti', people: 'Persone' };
+const TI = {
+  verbale: '<svg class="i" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg>',
+  tasks: '<svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>',
+  summary: '<svg class="i" viewBox="0 0 24 24"><path d="M5 6h2M5 12h2M5 18h2M10 6h9M10 12h9M10 18h6"/></svg>',
+  transcript: '<svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 10h14M5 14h10M5 18h7"/></svg>',
+  record: '<svg class="i" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10v4"/></svg>',
+  slides: ICON.doc, people: ICON.people,
+  chev: '<svg class="i" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>',
+};
+function portalHtml(m, wide) {
+  const segs = m.segments || [], has = segs.length > 0;
+  const nT = (m.tasks || []).filter((t) => !t.done).length, nAll = (m.tasks || []).length;
+  const nd = doubtCount(m), nS = (m.summary || []).length, nI = (m.issues || []).length;
+  const nDoc = getSlides(m).length + (hasDeck(m) ? (m.marks || []).filter((k) => k.img).length : 0);
+  const nP = spkIds(m).length, dur = m.duration || (m.samples || 0) / SR;
+  const done = !!(m.verbale || nS || nAll);
+  const sel = (k) => wide && S.tab === k ? ' sel' : '';
+  const later = 'arriva con Claude';
+  const tiles = [
+    ['tasks', nAll ? nT : '–', nAll ? (nT === 1 ? 'da fare' : 'da fare') + (nAll - nT ? ` · ${nAll - nT} ${nAll - nT === 1 ? 'fatto' : 'fatti'}` : '') : done ? 'nessun to-do' : 'arrivano con Claude', !nAll && !done],
+    ['summary', nS || '–', nS ? (nS === 1 ? 'punto' : 'punti') + (nI ? ` · ${nI} ${nI === 1 ? 'critico' : 'critici'}` : '') : later, !nS],
+    ['transcript', !has ? '–' : nd || segs.length, !has ? (m.samples ? 'da trascrivere' : 'ancora vuoto') : nd ? `<span class="red">${nd === 1 ? 'parola in rosso' : 'parole in rosso'}</span>` : 'righe', !has],
+    ['record', dur ? (dur >= 60 ? Math.round(dur / 60) + '′' : Math.round(dur) + '″') : '–', m.textOnly ? 'solo testo, audio tolto' : dur ? (dur >= 60 ? 'minuti' : 'secondi') : 'nessun audio', !dur],
+    ['slides', nDoc || '–', nDoc ? (nDoc === 1 ? 'pagina o foto' : 'pagine e foto') : 'tocca per aggiungere', !nDoc],
+    ['people', nP || '–', nP ? (nP === 1 ? 'persona' : 'persone') : 'dopo il testo', !nP],
+  ];
+  let next = '';
+  if (S.job) next = jobHtml();
+  else if (!has && m.samples && !m.textOnly) next = `<button class="mnext rec" data-act="process"><b>${(m.transcribedSamples || 0) > 0 ? `Riprendi la trascrizione (${Math.round((m.transcribedSamples / m.samples) * 100)}%)` : 'Trascrivi ora'}</b><small>Il telefono scrive il testo della riunione</small></button>`;
+  else if (has && !done) next = `<button class="mnext ai" data-act="allsheet"><b>✦ Fai tutto con Claude</b><small>Testo, verbale, riassunto e to-do in un colpo</small></button>`;
+  else if (has && nd) next = `<button class="mnext soft" data-act="doubtgo"><b>${nd} ${nd === 1 ? 'parola da controllare' : 'parole da controllare'}</b><small>Tocca, riascolta e correggi</small></button>`;
+  else if (done) next = `<p class="mok">✓ Claude ha sistemato tutto</p>`;
+  return `${next}<div class="mgrid">
+    <button class="mtile span${sel('verbale')}${m.verbale ? '' : ' wait'}" data-act="tab" data-tab="verbale"><span class="ic">${TI.verbale}</span><span class="tx"><b>Verbale</b><small>${m.verbale ? 'Pronto da copiare' : has ? 'Arriva con Claude' : 'Prima serve il testo'}</small></span><span class="chev">${TI.chev}</span></button>
+    ${tiles.map(([k, big, small, w]) => `<button class="mtile${sel(k)}${w ? ' wait' : ''}" data-act="tab" data-tab="${k}"><span class="hd"><span class="ic">${TI[k]}</span><big>${big}</big></span><b>${SEC[k]}</b><small>${small}</small></button>`).join('')}
+  </div>`;
+}
+function tabPeople() {
+  const m = S.m, ids = spkIds(m), segs = m.segments || [];
+  if (!ids.length) return `<p class="dim center" style="margin-top:40px">Le persone compaiono quando c'è il testo della riunione.</p>`;
+  const secs = {}; for (const s of segs) secs[s.spk] = (secs[s.spk] || 0) + Math.max(0, (s.end ?? s.start) - s.start);
+  return `<p class="small dim">Tocca Cambia per dare il nome giusto. Il nome cambia in tutto il testo.</p>
+    ${ids.map((i) => `<div class="mperson">${avatar(m, i)}<span class="tx"><b>${esc(spkName(m, i))}</b><small>${secs[i] >= 60 ? Math.round(secs[i] / 60) + ' min di parlato' : segs.filter((s) => s.spk === i).length + ' frasi'}</small></span><button data-act="pplname" data-spk="${i}">Cambia</button></div>`).join('')}`;
+}
 function renderMeeting() {
   const m = S.m;
   if (S.tab === 'record' && !S.rec && !m.samples && !(m.segments || []).length) return renderPrep(m);
-  const nT = (m.tasks || []).filter((t) => !t.done).length;
-  const tabs = [['record', 'Registra'], ['transcript', 'Testo'], ['slides', 'Documenti'], ['summary', 'Riassunto'], ['tasks', 'To-do' + (nT ? `<span class="badge">${nT}</span>` : '')]];
-  const body = { record: tabRecord, transcript: tabTranscript, slides: tabSlides, summary: tabSummary, tasks: tabTasks }[S.tab]();
+  const wide = WIDE.matches && !S.rec;
+  if (wide && S.tab === 'home') S.tab = m.verbale ? 'verbale' : (m.segments || []).length ? 'transcript' : 'record';
+  if (!SEC[S.tab] && S.tab !== 'home') S.tab = 'home';
   const ids = spkIds(m);
-  const sub = [m.kind || '', new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }), ids.length ? ids.map((i) => spkName(m, i)).join(', ') : ''].filter(Boolean).join(' · ');
-  app.innerHTML = `<div class="page"><div class="top">
-      <div class="row"><button class="iconbtn" data-act="home" aria-label="Back" ${S.rec ? 'disabled' : ''}>${ICON.back}</button>
-        <div class="ttl" data-act="rename"><b>${esc(m.title)}</b><span>${esc(sub)}</span></div>
-        <button class="iconbtn" data-act="menu" aria-label="Altro">${ICON.more}</button></div>
-      <div class="tabs t5">${tabs.map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
-    </div>${body}</div>`;
+  const sub = [new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }), m.duration ? fmtTime(m.duration) : ''].filter(Boolean).join(' · ');
+  const head = `<div class="row mtop"><button class="mback" data-act="home" ${S.rec ? 'disabled' : ''}>${ICON.back}Riunioni</button><span class="grow"></span>
+      <button class="iconbtn" data-act="menu" aria-label="Altro">${ICON.more}</button></div>
+    <div class="mhead" data-act="rename">${m.kind ? `<div class="mkind">${esc(m.kind)}</div>` : ''}<h1>${esc(m.title)}</h1><div class="msub">${esc(sub)}</div>
+      ${ids.length ? `<div class="mwho">${ids.map((i) => `<span>${esc(spkName(m, i))}</span>`).join('')}</div>` : ''}</div>`;
+  const body = () => ({ record: tabRecord, transcript: tabTranscript, verbale: () => tabVerbale(m), slides: tabSlides, summary: tabSummary, tasks: tabTasks, people: tabPeople }[S.tab])();
+  if (S.rec) app.innerHTML = `<div class="page"><div class="top">${head}</div>${body()}</div>`;
+  else if (wide) app.innerHTML = `<div class="page mwide"><div class="mcol">${head}${portalHtml(m, true)}</div><div class="msec"><h2 class="msech">${SEC[S.tab]}</h2>${body()}</div></div>`;
+  else if (S.tab === 'home') app.innerHTML = `<div class="page mportal">${head}${portalHtml(m, false)}</div>`;
+  else app.innerHTML = `<div class="page msecpage"><div class="top"><div class="row mtop"><button class="mback" data-act="tab" data-tab="home">${ICON.back}Riunione</button><span class="grow"></span>
+      <button class="iconbtn" data-act="menu" aria-label="Altro">${ICON.more}</button></div><h2 class="msech">${SEC[S.tab]}</h2><div class="msub">${esc(m.title)}</div></div>${body()}</div>`;
   hydrate();
   nowId = null;
   if (S.tab === 'transcript' && P.id === m.id) markNow();
@@ -812,8 +865,7 @@ const doubtCount = (m) => (m.segments || []).reduce((n, s) => n + [...s.text.mat
 function tabTranscript() {
   const m = S.m, segs = m.segments || [];
   if (!segs.length) return `<p class="dim center" style="margin-top:40px">${m.samples ? 'Non ancora trascritta. Vai su Registra e tocca Trascrivi.' : 'Prima registra la riunione.'}</p>${S.job ? jobHtml() : ''}`;
-  const sw = `<div class="ttsw"><button class="${S.ttView === 'verbale' ? '' : 'on'}" data-act="ttview" data-v="parlato">Parlato</button><button class="${S.ttView === 'verbale' ? 'on' : ''}" data-act="ttview" data-v="verbale">Verbale</button></div>`;
-  if (S.ttView === 'verbale') return sw + tabVerbale(m);
+  const sw = '';
   const slides = getSlides(m), tasks = (m.tasks || []).filter((t) => t.t !== null && t.t !== undefined);
   let prevSlide = null, prevSpk = null, prevEnd = -1;
   const out = segs.map((s, i) => {
@@ -869,6 +921,7 @@ function tabSlides() {
 }
 
 function tabVerbale(m) {
+  if (!m.verbale && !(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Prima serve il testo della riunione.</p>`;
   if (m.verbale) return `<div class="sumcard verb"><div class="lab">Verbale</div>${m.verbale.split(/\n+/).filter((x) => x.trim()).map((x) => `<p>${markQ(x.trim())}</p>`).join('')}</div>
     <button class="primary wide" data-act="copyverbale">Copia il verbale</button>`;
   return allCard();
@@ -1145,7 +1198,7 @@ const actions = {
     S.voices = await db.listVoices().catch(() => []);
     S.from = S.view === 'alltasks' || S.view === 'allmeetings' ? S.view : null; // Back returns to the list we came from
     S.m = m; S.view = 'meeting';
-    S.tab = S.m.tasks?.length ? 'tasks' : S.m.segments?.length ? 'transcript' : 'record';
+    S.tab = S.m.samples || S.m.segments?.length ? 'home' : 'record';
     if (S.job && S.job.id !== S.m.id) { /* a job for another meeting keeps running */ }
     render(); window.scrollTo(0, 0);
     if (S.m.samples) ensureAudio(true);
@@ -1194,7 +1247,15 @@ const actions = {
   },
   async slidein(el) { await actions.open(el, el.dataset.mid); S.tab = 'tasks'; render(); actions.viewslide(el); },
   async jumpin(el) { await actions.open(el, el.dataset.mid); S.tab = 'tasks'; render(); await jump(+el.dataset.t); },
-  tab(el) { S.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
+  tab(el) { S.tab = el.dataset.tab; render(); window.scrollTo(0, 0); $('.msec')?.scrollTo?.(0, 0); },
+  doubtgo() { S.tab = 'transcript'; render(); window.scrollTo(0, 0); actions.doubtnext?.(); },
+  pplname(el) {
+    const m = S.m, i = +el.dataset.spk;
+    sheet(`<h2>Come si chiama?</h2><p class="small dim">Ora: ${esc(spkName(m, i))}. Il nome cambia in tutto il testo di questa riunione.</p>
+      <div class="row"><input type="text" id="spkname" list="attlist" value="${esc(m.speakers?.[i] && !/^Persona \d+$/.test(m.speakers[i]) ? m.speakers[i] : '')}" placeholder="Nome e cognome" autocomplete="off"><datalist id="attlist">${(m.attendees || []).map((a) => `<option value="${esc(a.name)}">`).join('')}</datalist></div>
+      <button class="primary wide" data-act="spkrename" data-spk="${i}">Salva</button>`);
+    setTimeout(() => $('#spkname')?.focus(), 200);
+  },
   rename() {
     sheet(`<h2>Nome della riunione</h2><input type="text" id="nm" value="${esc(S.m.title)}"><button class="primary wide" data-act="rename2">Salva</button>`);
   },
