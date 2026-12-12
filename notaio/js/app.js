@@ -11,7 +11,7 @@ import { transcribeMeeting, resetWorker, asrModel } from './transcribe.js';
 import { detectSpeakers } from './speakers.js';
 import { reviewClips, clipPcm, applyReview, identifySpeakers, rememberSpeaker, enrollSample, MATCH } from './voices.js';
 import { getSlides, hasDeck, importPdf, importPptx, linkSlides } from './slides.js';
-import { buildPrompt, buildTaskPrompt, buildTasksPrompt, parseReply, fmtTime, groupTasks, tasksAsText, buildVerbalePrompt, buildIssuePrompt, issuesFromReply, fixParts, buildFixPrompt, buildAllPrompt, splitAllReply, parseFixReply, DOUBT, plain } from './tasks.js';
+import { buildPrompt, buildTaskPrompt, buildTasksPrompt, parseReply, fmtTime, groupTasks, tasksAsText, buildVerbalePrompt, buildIssuePrompt, issuesFromReply, fixParts, buildFixPrompt, buildAllPrompt, buildUpdatePrompt, splitAllReply, parseFixReply, DOUBT, plain } from './tasks.js';
 import { fx } from './fx.js';
 import { sceneHtml } from './scene.js';
 
@@ -797,6 +797,7 @@ function openDoubt(id, k) {
       ${L.length > 1 ? `<button class="wide" data-act="doubtskip">Prossimo ›</button>` : ''}`);
 }
 // One copy, one paste: Claude corrects the text, then writes verbale, summary, critical points and to-dos.
+const isFixed = (m) => (m.segments || []).some((s) => s.raw !== undefined) || !!(m.dropped || []).length;
 function allCard() {
   return `<div class="allcard"><p>Claude <b>corregge il testo</b>, poi scrive <b>verbale</b>, <b>riassunto</b>, <b>punti critici</b> e <b>to-do</b>. Tutto in una volta.</p>
     <button class="primary wide" data-act="allsheet">✦ Fai tutto con Claude</button></div>`;
@@ -841,7 +842,7 @@ function tabTranscript() {
   }).join('');
   const fixed = segs.some((s) => s.raw !== undefined) || !!(m.dropped || []).length;
   const nd = doubtCount(m);
-  const fixBar = S.job ? '' : `${nd ? `<button class="doubtbar" data-act="doubtnext"><b>${nd}</b> ${nd === 1 ? 'punto da controllare' : 'punti da controllare'}<span>Tocca le parole in rosso, riascolta e correggi</span></button>` : ''}<div class="fixbar"><button class="atc ink" data-act="allsheet">✦ ${fixed || m.verbale || (m.summary || []).length ? 'Rifai tutto con Claude' : 'Fai tutto con Claude'}</button>${fixed ? `<button class="atc" data-act="fixundo">Torna al testo originale</button>` : ''}</div>`;
+  const fixBar = S.job ? '' : `${nd ? `<button class="doubtbar" data-act="doubtnext"><b>${nd}</b> ${nd === 1 ? 'punto da controllare' : 'punti da controllare'}<span>Tocca le parole in rosso, riascolta e correggi</span></button>` : ''}<div class="fixbar"><button class="atc ink" data-act="allsheet">✦ ${fixed ? 'Aggiorna verbale, riassunto e to-do' : m.verbale || (m.summary || []).length ? 'Rifai tutto con Claude' : 'Fai tutto con Claude'}</button>${fixed ? `<button class="atc" data-act="fixundo">Torna al testo originale</button>` : ''}</div>`;
   return sw + `${S.job ? jobHtml() : ''}${fixBar}<p class="small dim">Tocca una frase per riascoltarla. Tocca un nome per cambiarlo.</p>` + out;
 }
 
@@ -899,7 +900,7 @@ function tabTasks() {
     <div class="atgroup">${taskInner(m, m.tasks, v, isMe, true)}</div></div>
     <button class="primary wide" data-act="multiprompt">Chiedi a Claude di farli</button>
     <button class="wide" data-act="copytasks">Copia i to-do</button>` : '<p class="dim center">Nessun to-do in questa riunione.</p>'}
-    <button class="ghost wide" data-act="allsheet">Rifai tutto con Claude</button>`;
+    <button class="ghost wide" data-act="allsheet">${isFixed(m) ? 'Aggiorna con Claude' : 'Rifai tutto con Claude'}</button>`;
 }
 
 // ---- recording ----------------------------------------------------------------
@@ -1448,7 +1449,17 @@ const actions = {
     if (t.length < 20) return toast('Incolla qui la risposta di Claude');
     S.m.verbale = t; await save(); toast('Verbale salvato'); render(); window.scrollTo(0, 0);
   },
-  allsheet() {
+  allsheet(el) {
+    const full = el?.dataset?.full === '1';
+    if (isFixed(S.m) && !full) {
+      sheet(`<h2>Aggiorna con Claude</h2><p class="small dim">Il testo è già corretto e resta com'è. Claude riscrive solo verbale, riassunto, punti critici e to-do.</p>
+      <div class="steps3"><div class="step"><span class="num">1</span><div class="grow"><b>Copia la riunione</b><button class="primary wide" data-act="updcopy">Copia</button></div></div>
+      <div class="step"><span class="num">2</span><div class="grow"><b>Incollala in Claude e invia</b><a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="wide">Apri Claude</button></a></div></div>
+      <div class="step"><span class="num">3</span><div class="grow"><b>Copia tutta la risposta e incollala qui</b><textarea id="allreply" placeholder="Risposta di Claude"></textarea>
+        <div class="row"><button data-act="allpaste">Incolla</button><button class="primary grow" data-act="allsave">Fatto</button></div></div></div></div>
+      <button class="ghost wide" data-act="allsheet" data-full="1">Voglio correggere di nuovo anche il testo</button>`);
+      return;
+    }
     const parts = fixParts(S.m), n = parts.length;
     const done = (p) => p.every((x) => x.raw !== undefined);
     const copyBtns = n === 1 ? `<button class="primary wide" data-act="allcopy" data-p="0">Copia</button>`
@@ -1464,6 +1475,7 @@ const actions = {
     linkSlides(S.m);
     await copy(p === n - 1 ? buildAllPrompt(S.m, p, n) : buildFixPrompt(S.m, p, n));
   },
+  async updcopy() { linkSlides(S.m); await copy(buildUpdatePrompt(S.m)); },
   async allpaste() { try { $('#allreply').value = await navigator.clipboard.readText(); } catch { toast('Tieni premuto nel riquadro e scegli Incolla'); } },
   async allsave() {
     const txt = $('#allreply').value.trim(); if (txt.length < 20) return toast('Prima incolla la risposta di Claude');
