@@ -11,7 +11,7 @@ import { transcribeMeeting, resetWorker, asrModel } from './transcribe.js';
 import { detectSpeakers } from './speakers.js';
 import { reviewClips, clipPcm, applyReview, identifySpeakers, rememberSpeaker, enrollSample, MATCH } from './voices.js';
 import { getSlides, hasDeck, importPdf, importPptx, linkSlides } from './slides.js';
-import { buildPrompt, buildTaskPrompt, buildTasksPrompt, parseReply, fmtTime, groupTasks, tasksAsText, buildVerbalePrompt, buildIssuePrompt, issuesFromReply, fixParts, buildFixPrompt, buildAllPrompt, buildUpdatePrompt, splitAllReply, parseFixReply, DOUBT, plain } from './tasks.js';
+import { buildPrompt, buildTaskPrompt, buildTasksPrompt, parseReply, fmtTime, groupTasks, tasksAsText, buildVerbalePrompt, buildIssuePrompt, issuesFromReply, fixParts, buildFixPrompt, buildAllPrompt, buildUpdatePrompt, splitAllReply, isOwnPrompt, parseFixReply, DOUBT, plain } from './tasks.js';
 import { fx } from './fx.js';
 import { sceneHtml } from './scene.js';
 
@@ -857,6 +857,13 @@ function openDoubt(id, k, play = true) {
       ${L.length > 1 ? `<div class="row"><button class="grow" data-act="doubtskip" data-d="-1">‹ Precedente</button><button class="grow" data-act="doubtskip" data-d="1">Prossimo ›</button></div>` : ''}`);
 }
 // One copy, one paste: Claude corrects the text, then writes verbale, summary, critical points and to-dos.
+// The domanda was pasted back instead of Claude's answer: say it plainly, right under the box.
+function ownPromptWarn() {
+  const box = $('#allreply'); if (!box) return;
+  $('#allwarn')?.remove();
+  box.insertAdjacentHTML('beforebegin', `<div id="allwarn" class="warn"><b>Questa è la domanda, non la risposta di Claude.</b> Torna in Claude, aspetta che finisca di rispondere, tocca il tasto Copia sul riquadro della risposta, poi torna qui e tocca Incolla.</div>`);
+  $('#allwarn').scrollIntoView({ block: 'center' });
+}
 const isFixed = (m) => (m.segments || []).some((s) => s.raw !== undefined) || !!(m.dropped || []).length;
 function allCard() {
   return `<div class="allcard"><p>Claude <b>corregge la trascrizione</b>, poi scrive <b>verbale</b>, <b>riassunto</b>, <b>punti critici</b> e <b>to-do</b>. Tutto in una volta.</p>
@@ -1546,9 +1553,15 @@ const actions = {
   async updnow() { await actions.updcopy(); actions.allsheet(); },
   async updno() { delete S.m.fixedSinceUpdate; await save(); closeSheet(); toast('Va bene, nulla da aggiornare'); },
   async updcopy() { linkSlides(S.m); await copy(buildUpdatePrompt(S.m)); },
-  async allpaste() { try { $('#allreply').value = await navigator.clipboard.readText(); } catch { toast('Tieni premuto nel riquadro e scegli Incolla'); } },
+  async allpaste() {
+    let t = '';
+    try { t = await navigator.clipboard.readText(); } catch { return toast('Tieni premuto nel riquadro e scegli Incolla'); }
+    if (isOwnPrompt(t)) return ownPromptWarn();
+    $('#allreply').value = t; $('#allwarn')?.remove();
+  },
   async allsave() {
     const txt = $('#allreply').value.trim(); if (txt.length < 20) return toast('Prima incolla la risposta di Claude');
+    if (isOwnPrompt(txt)) { $('#allreply').value = ''; return ownPromptWarn(); }
     const m = S.m, sec = splitAllReply(txt), got = [];
     // 1. corrected text first, so the rest refers to it
     let fx = null;
