@@ -1483,11 +1483,12 @@ const actions = {
     sheet(`<h2>Da controllare</h2><p class="small dim">Claude non è sicuro della parte in rosso. Ascolta e correggi se serve.</p>
       <div class="wsquote">“${ctx}”<small>${fmtTime(s.start)} · ${esc(spkName(m, s.spk))}</small></div>
       <button class="wide" data-act="jump" data-t="${Math.max(0, s.start - 1)}">▶ Riascolta</button>
-      <label class="small dim" for="doubtfix">Testo giusto</label><input id="doubtfix" type="text" value="${esc(mm[1])}" autocomplete="off">
+      <label class="small dim" for="doubtfix">Testo giusto (l'audio si ferma quando scrivi)</label><input id="doubtfix" type="text" value="${esc(mm[1])}" autocomplete="off">
       <div class="row"><button data-act="doubtok">È giusto</button><button class="primary grow" data-act="doubtsave">Salva</button></div>`);
   },
-  doubtok() { return actions.doubtsave(null, true); },
+  doubtok() { audio.pause(); return actions.doubtsave(null, true); },
   async doubtsave(el, keep = false) {
+    audio.pause();
     const m = S.m, at = S.doubtAt; if (!at) return;
     const s = m.segments.find((x) => x.id === at.id); if (!s) return;
     const mm = [...s.text.matchAll(DOUBT)][at.k]; if (!mm) return;
@@ -1859,6 +1860,9 @@ fx.level(() => S.rec?.level || 0);
 document.addEventListener('touchcancel', () => { if (swipe.el) { swipe.el.style.transform = ''; swipe.el.classList.remove('swipe-del'); swipe.el = null; } });
 
 document.addEventListener('input', (e) => { if (e.target.id === 'mfilter') { S.mfilter = e.target.value; const l = $('#mlist'); if (l) l.innerHTML = allMeetingsRows(); } });
+// fixing a doubtful word: stop the playback while typing
+document.addEventListener('focusin', (e) => { if (e.target.id === 'doubtfix' && !audio.paused) audio.pause(); });
+document.addEventListener('keydown', (e) => { if (e.target.id === 'doubtfix' && !audio.paused) audio.pause(); });
 document.addEventListener('change', (e) => {
   if (e.target.dataset?.syncaudio) return actions.syncaudio(e.target);
   const k = e.target.dataset?.set; if (!k) return;
