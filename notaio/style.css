@@ -867,3 +867,47 @@ b.doubt { font-weight: 600; }
 .allcard { margin: 18px 0; padding: 18px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); }
 .allcard p { margin: 0 0 14px; font-size: 16px; line-height: 1.45; color: var(--text); }
 .steps3 .step small { display: block; margin-bottom: 6px; }
+/* ---- meeting page as a portal of tiles ("Riquadri", 2026-12-12) ---- */
+.mtop { padding-top: 10px; }
+button.mback { display: inline-flex; align-items: center; gap: 4px; background: var(--panel); color: var(--txt); font-size: 17px; font-weight: 600; min-height: 50px; padding: 10px 16px 10px 8px; border-radius: 16px; }
+.mhead { margin: 14px 0 4px; cursor: pointer; }
+.mkind { font-size: 13.5px; font-weight: 600; color: var(--acc-t); }
+.mhead h1 { font: 400 30px/1.1 var(--serif); margin: 4px 0 6px; }
+.msub { color: var(--dim); font-size: 15px; }
+.mwho { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.mwho span { background: var(--panel); border-radius: 999px; padding: 4px 11px; font-size: 13.5px; color: var(--dim); }
+.mok { color: #7FB38A; font-weight: 600; font-size: 15px; margin: 14px 0 4px; }
+button.mnext { display: block; width: 100%; text-align: left; margin: 16px 0 4px; padding: 16px 18px; border-radius: 18px; }
+button.mnext b { display: block; font-size: 18px; }
+button.mnext small { display: block; font-size: 14px; font-weight: 500; opacity: .85; margin-top: 2px; }
+button.mnext.ai { background: #D4AF63; color: #1A1508; }
+button.mnext.rec { background: #A3232C; color: #fff; }
+button.mnext.soft { background: var(--acc-soft); color: var(--txt); box-shadow: inset 0 0 0 1px var(--acc-line); }
+button.mnext.soft small { color: #FF8A8A; opacity: 1; }
+.mgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 16px; }
+button.mtile { display: flex; flex-direction: column; gap: 6px; text-align: left; background: var(--panel); color: var(--txt); border-radius: 20px; padding: 16px 14px 14px; min-height: 134px; box-shadow: inset 0 0 0 1px transparent; }
+button.mtile .hd { display: flex; justify-content: space-between; align-items: flex-start; }
+button.mtile .ic { color: var(--acc-t); display: flex; }
+button.mtile .ic svg { width: 26px; height: 26px; }
+button.mtile big { font: 400 34px/1 var(--serif); }
+button.mtile b { font: 400 21px/1.1 var(--serif); margin-top: auto; }
+button.mtile small { font-size: 14px; font-weight: 500; color: var(--dim); line-height: 1.25; }
+button.mtile small .red { color: #FF6B6B; }
+button.mtile.wait big, button.mtile.wait b { color: var(--faint); }
+button.mtile.span { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 14px; min-height: 0; padding: 18px 14px 18px 16px; background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc-line); }
+button.mtile.span .tx { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+button.mtile.span b { font-size: 24px; margin: 0; }
+button.mtile.span.wait { background: var(--panel); box-shadow: none; }
+button.mtile .chev { color: var(--faint); display: flex; }
+button.mtile.sel { box-shadow: inset 0 0 0 2px var(--acc-t); }
+.msech { font: 400 30px/1.1 var(--serif); margin: 14px 0 2px; }
+.msecpage .top .msub { margin-bottom: 6px; }
+.mperson { display: flex; align-items: center; gap: 14px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.mperson .tx { flex: 1; } .mperson b { display: block; font-size: 17px; } .mperson small { color: var(--dim); font-size: 14px; }
+.mperson button { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line); padding: 10px 14px; border-radius: 12px; font-size: 14.5px; }
+.mperson .av { width: 44px; height: 44px; }
+.page.mwide { max-width: none; display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 26px; align-items: start; }
+.mwide .mcol { position: sticky; top: 0; max-height: calc(100vh / 1.18); overflow-y: auto; padding-bottom: 110px; scrollbar-width: none; }
+.mwide .mcol button.mtile { min-height: 112px; padding: 13px 12px 12px; }
+.mwide .msec { padding-top: 64px; min-width: 0; }
+.mwide .msec > .msech { margin-top: 0; }
