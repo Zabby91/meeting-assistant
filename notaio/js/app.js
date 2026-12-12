@@ -516,7 +516,7 @@ function taskInner(m, tasks, v, isMe, local) {
   }
   return inner;
 }
-const meChecker = (voices) => { const meName = (voices.find((x) => x.me) || {}).name; return (o) => !o || /^(me|you|io|tu|notaio|il notaio)$/i.test(o) || (meName && o.toLowerCase() === meName.toLowerCase()); };
+const meChecker = (voices) => { const meName = (voices.find((x) => x.me) || {}).name; return (o) => !o || /^(me|you|io|tu|notaio|il notaio|filippo)$/i.test(o) || (meName && o.toLowerCase() === meName.toLowerCase()); };
 const viewSwitch = (v) => `<div class="atviews">${[['time', 'Ora', ICON.clock], ['slide', 'Documento', ICON.slide], ['person', 'Persona', ICON.person]].map(([k, l, ic]) => `<button class="${v === k ? 'on' : ''}" data-act="atview" data-v="${k}">${ic}${l}</button>`).join('')}</div>`;
 
 const atClosed = () => { try { return new Set(JSON.parse(localStorage.getItem('atClosed') || '[]')); } catch { return new Set(); } };
@@ -1418,7 +1418,7 @@ const actions = {
     if (S.m.textOnly) return toast('L\'audio di questa riunione è stato eliminato: le voci non si possono salvare');
     const m = S.m, spk = +el.dataset.spk, me = el.dataset.me === '1';
     let name = $('#spkname').value.trim();
-    if (!name || /^(Speaker|Persona) \d+$/.test(name)) { if (me) name = 'Notaio'; else return toast('Prima scrivi il nome della persona'); }
+    if (!name || /^(Speaker|Persona) \d+$/.test(name)) { if (me) name = 'Filippo'; else return toast('Prima scrivi il nome della persona'); }
     closeSheet(); toast('Salvo la voce…', 120000);
     try {
       await wake.on();
@@ -1432,14 +1432,14 @@ const actions = {
   voiceme() {
     S.menuTab = 'voices';
     sheet(`<div class="menubody"><h2>Aggiungi la mia voce</h2><p class="small dim" style="font-weight:400;margin-top:-4px">Tocca Inizia e leggi il testo ad alta voce.</p>
-      <label class="vnamerow"><span class="mtx"><small>Il tuo nome</small></span><input type="text" id="vname" value="Notaio" placeholder="Il tuo nome"></label>
+      <label class="vnamerow"><span class="mtx"><small>Il tuo nome</small></span><input type="text" id="vname" value="Filippo" placeholder="Il tuo nome"></label>
       <div class="readcard"><span>READ THIS</span><p>“This morning I went through the numbers for the third quarter. Then I called the team to plan next week, and we agreed to share the deck by Friday, after one more review of the slides.”</p></div>
       <div class="vprog"><span><i id="vfill"></i></span><b><span id="vtimer">15</span> s</b></div>
       <div class="meter vlevel"><i id="vmeter"></i></div>
       <button class="vme" data-act="voicerec">${ICON.mic}Inizia</button></div>`);
   },
   async voicerec(el) {
-    const name = $('#vname').value.trim() || 'Notaio';
+    const name = $('#vname').value.trim() || 'Filippo';
     el.disabled = true; el.textContent = 'Listening…';
     try {
       const pcm = await captureSnippet(15, (left, lvl) => { const t = $('#vtimer'), mt = $('#vmeter'), f = $('#vfill'); if (f) f.style.width = Math.min(100, ((15 - left) / 15) * 100) + '%'; if (t) t.textContent = Math.ceil(left); if (mt) mt.style.width = Math.min(100, lvl * 160) + '%'; });
