@@ -271,26 +271,21 @@ export function buildTasksPrompt(groups) {
   return L.join('\n');
 }
 
-// ---- "Sistema con Claude": Claude corrects what speech recognition mis-heard, line by line. ----
-// Long meetings are split in parts so that Claude's reply never gets cut off.
-const FIX_WORDS = 4500;
+// ---- One prompt for everything: Claude first corrects the transcript, then writes verbale, summary, issues and to-dos. ----
+// Very long meetings are split in parts so that Claude's reply never gets cut off: the earlier parts only correct
+// the text, the last one also writes everything else from the whole meeting.
+const PART_WORDS = 7000;
 export function fixParts(m) {
   const parts = []; let cur = [], n = 0;
   for (const s of m.segments || []) {
     const w = (s.text || '').split(/\s+/).length;
-    if (cur.length && n + w > FIX_WORDS) { parts.push(cur); cur = []; n = 0; }
+    if (cur.length && n + w > PART_WORDS) { parts.push(cur); cur = []; n = 0; }
     cur.push(s); n += w;
   }
   if (cur.length) parts.push(cur);
   return parts;
 }
-export function buildFixPrompt(m, part, of) {
-  const segs = fixParts(m)[part] || [];
-  const L = [];
-  L.push('Below is the transcript of a meeting in Italian' + (m.title ? ` ("${m.title}")` : '') + (of > 1 ? `, part ${part + 1} of ${of}` : '') + '. I am Filippo, an Italian notary. It was made by automatic speech recognition on a phone, which mis-hears a lot: words run together or split ("Arna Semblea" = "all\'assemblea"), similar-sounding words ("mesi" = "mezzi", "ascenti" = "assenti", "in formo" = "informo", "asionisti" = "azionisti", "sub delegue" = "subdeleghe"), names, numbers and legal terms.');
-  L.push('');
-  L.push('Correct each line so it says what the speaker really said.');
-  L.push('Rules:');
+function fixRules(L) {
   L.push('- Keep every line, in the same order, with its number. Never merge, split, drop or add lines.');
   L.push('- Fix only recognition errors, spelling and punctuation. Keep the speaker\'s own words and style: do not summarise, rephrase or tidy up the content.');
   L.push('- Use the context of the whole meeting, the documents and the names below to fix names, companies, figures and legal terms.');
@@ -299,22 +294,91 @@ export function buildFixPrompt(m, part, of) {
   L.push('- Where you are not sure of a word, name, figure or passage, still write your best guess but wrap it like this: {?best guess?}. Filippo will listen to those spots again and fix them by hand. Use it only for real doubts, never for whole lines. Keep any {?...?} already in the text unless you are now sure.');
   L.push('- Who speaks: each line starts with a speaker code (P1, P2...) guessed from the voice, often wrong (sometimes everyone is P1). Fix it from the content: turn-taking ("Grazie, Presidente", "do la parola a..."), people introducing themselves, answers to questions. Keep the code when the content gives no reason to change it. Use the existing codes; a new speaker gets the next free number. Use codes only, never names.');
   L.push('- Drop nothing, but if a line is clearly invented by the recogniser on silence (for example a lone "Ciao!" or "Grazie." far from any speech, or "Sottotitoli a cura di..."), reply with that line as "#12 P1: [—]".');
-  L.push('- Reply with the corrected lines only, one per line, in exactly this form, with no text before or after:');
-  L.push('#12 P2: corrected text of line 12');
-  L.push('');
-  if (m.kind) L.push('Type of matter: ' + m.kind + '.');
-  if ((m.about || '').trim()) L.push('What the meeting is about: ' + m.about.trim().replace(/\s+/g, ' '));
-  const names = Object.entries(m.speakers || {}).filter(([, x]) => x && !/^Persona \d+$/.test(x)).map(([k, x]) => `P${+k + 1} = ${x}`);
-  if (names.length) L.push('Speakers already named (keep their codes): ' + names.join(', ') + '.');
+}
+function contextLines(m, L) {
+  if (m.kind) L.push('Type of matter: ' + m.kind + '. Look in particular for what this type of deed usually needs.');
+  if ((m.about || '').trim()) L.push('What the meeting is about, in my words before it started: ' + m.about.trim().replace(/\s+/g, ' '));
+  if ((m.focus || []).length) L.push('For this meeting, pay most attention to: ' + m.focus.join(', ').toLowerCase() + '.');
+  const names = Object.entries(m.speakers || {}).filter(([, x]) => x && !/^(Persona|Speaker) \d+$/i.test(x)).map(([k, x]) => `P${+k + 1} = ${x}`);
+  if (names.length) L.push('Speakers already named (keep their codes and these spellings): ' + names.join(', ') + '.');
   if ((m.attendees || []).length) L.push('Expected in the meeting: ' + m.attendees.map((a) => a.name || a).join(', ') + '.');
-  // document text helps with names and figures; keep it short
-  let doc = '';
-  for (const s of getSlides(m)) { const t = ((s.title || '') + ' ' + (s.text || '')).replace(/\s+/g, ' ').trim(); if (t) doc += `[${s.n}] ${t}\n`; if (doc.length > 4000) break; }
-  if (doc) { L.push(''); L.push('=== DOCUMENTS (for names and terms) ==='); L.push(doc.slice(0, 4000).trim()); }
-  L.push('');
-  L.push('=== TRANSCRIPT ===');
-  for (const s of segs) L.push(`#${s.id} P${s.spk + 1}: ${s.text}`);
+  const slides = getSlides(m);
+  if (slides.length) {
+    L.push('', '=== DOCUMENTS (numbered; also for names, figures and terms) ===');
+    let n = 0;
+    for (const s of slides) { const body = (s.text || '').split('\n').filter((x) => x && x !== s.title).join(' | ').slice(0, 300); const line = `Document ${s.n}: ${s.title || ''}${body ? ' — ' + body : ''}`; n += line.length; if (n > 6000) break; L.push(line); }
+  }
+}
+const lineOf = (s, withTime) => `#${s.id}${withTime ? ' [' + fmtFull(s.start) + ']' : ''} P${s.spk + 1}${withTime && s.slide ? ' {doc ' + s.slide + '}' : ''}: ${s.text}`;
+const INTRO = (m) => 'Below is the transcript of a meeting in Italian' + (m.title ? ` ("${m.title}")` : '') + '. I am Filippo, an Italian notary. It was made by automatic speech recognition on a phone, which mis-hears a lot: words run together or split ("Arna Semblea" = "all\'assemblea"), similar-sounding words ("mesi" = "mezzi", "ascenti" = "assenti", "in formo" = "informo", "asionisti" = "azionisti", "sub delegue" = "subdeleghe"), names, numbers and legal terms.';
+
+// Text-only correction for the earlier parts of a very long meeting.
+export function buildFixPrompt(m, part, of) {
+  const segs = fixParts(m)[part] || [];
+  const L = [INTRO(m).replace('. I am Filippo', (of > 1 ? `, part ${part + 1} of ${of}` : '') + '. I am Filippo'), '', 'Correct each line so it says what the speaker really said.', 'Rules:'];
+  fixRules(L);
+  L.push('- Reply with the corrected lines only, one per line, in exactly this form, with no text before or after:', '#12 P2: corrected text of line 12', '');
+  contextLines(m, L);
+  L.push('', '=== TRANSCRIPT ===');
+  for (const s of segs) L.push(lineOf(s, false));
   return L.join('\n');
+}
+
+// Everything in one go. part/of only matter for very long meetings (see fixParts).
+export function buildAllPrompt(m, part = 0, of = 1) {
+  const parts = fixParts(m), mine = parts[part] || [], before = parts.slice(0, part).flat();
+  const L = [INTRO(m), ''];
+  L.push('Do four jobs, in this order, and reply in Italian with the four sections exactly as shown at the end.');
+  L.push('');
+  L.push('JOB 1, TESTO: correct each transcript line' + (before.length ? ' from #' + mine[0].id + ' on (the lines before it were already corrected: use them only as context, do not repeat them)' : '') + ' so it says what the speaker really said.');
+  L.push('Rules:');
+  fixRules(L);
+  L.push('');
+  L.push('JOB 2, VERBALE: from the corrected transcript, write a "verbale" of the whole meeting in Italian.');
+  L.push('- Report each intervention in the third person, in the order it was made, in the style of Italian minutes: "Il dott. Rossi dichiara che...", "Il Presidente fa presente che...", "Il socio Bianchi chiede se...".');
+  L.push('- Name people by the names or roles they are given in the meeting; otherwise call them Persona 1, Persona 2... matching their codes P1, P2.');
+  L.push('- Keep everything of substance: statements, questions, answers, figures, dates, decisions and votes. Drop only greetings, repetitions and filler. Add nothing that was not said.');
+  L.push('- One paragraph per intervention. Plain text only: no headings, no lists, no bold.');
+  L.push('');
+  L.push('JOB 3 and 4, DATI: a JSON object with the title, the summary, the critical points and my to-do list.');
+  L.push('{"title": "a short name for this meeting, 3 to 6 words, about its main topic", "summary": ["...", "..."], "issues": [{"issue": "...", "prompt": "..."}], "tasks": [{"task": "...", "slide": 7, "time": "00:12:34", "owner": "...", "requested_by": "...", "quote": "..."}]}');
+  L.push('- "summary": 3 to 6 short sentences in plain Italian. What was discussed, what was decided, what is still open. Nothing that was not said.');
+  L.push('- "issues": the critical points: legal doubts, risks, things that do not add up, open questions that need study before the deed. "issue" is one short Italian sentence; "prompt" is a complete question in Italian I can send to Claude to study it (who is involved, the facts from the meeting, exactly what I need to know). Empty list if none. Do not invent problems.');
+  L.push('- "tasks": every action item for me (I am Filippo, the notary; I may appear as Filippo, Notaio or an unnamed Persona), my office, the clients or anyone else: things to do, send, check or follow up. One task per distinct action, starting with a verb. "time" is copied exactly from the [hh:mm:ss] of the line where it is first raised. "slide" is the number of the document it is about, or null; the {doc N} tag on a line is only the app\'s guess. "owner" and "requested_by" are names, roles or Persona N, or null. "quote" is a few words actually said.');
+  L.push('- Write everything in Italian. Words that stay uncertain: write them followed by [?], exactly as in your corrected text.');
+  L.push('');
+  L.push('Reply with exactly these four section markers, each on its own line, and nothing before the first or after the last:');
+  L.push('=== TESTO ===');
+  L.push('#12 P2: corrected text of line 12');
+  L.push('(one line per transcript line' + (before.length ? ' from #' + mine[0].id : '') + ')');
+  L.push('=== VERBALE ===');
+  L.push('(the verbale)');
+  L.push('=== DATI ===');
+  L.push('```json');
+  L.push('{ ...the JSON object... }');
+  L.push('```');
+  L.push('=== FINE ===');
+  L.push('');
+  contextLines(m, L);
+  L.push('', '=== TRANSCRIPT ===');
+  for (const s of before) L.push(lineOf({ ...s, text: plain(s.text) }, true));
+  if (before.length) L.push('--- lines to correct start here ---');
+  for (const s of mine) L.push(lineOf(s, true));
+  return L.join('\n');
+}
+// Split a combined reply into its sections; missing ones are null.
+export function splitAllReply(text) {
+  const t = String(text || '').replace(/\r/g, '');
+  const out = { testo: null, verbale: null, dati: null };
+  const re = /^[ \t>*#`]*={2,}\s*(TESTO|VERBALE|DATI|FINE)\s*={2,}[ \t*`]*$/gim;
+  const marks = [...t.matchAll(re)];
+  marks.forEach((mk, i) => { const k = mk[1].toLowerCase(); if (k === 'fine') return; const end = i + 1 < marks.length ? marks[i + 1].index : t.length; out[k] = t.slice(mk.index + mk[0].length, end).trim(); });
+  if (!marks.length) { // no markers: either lines or JSON
+    if (/^\s*#\d+/m.test(t)) out.testo = t;
+    if (/"tasks"\s*:/.test(t)) out.dati = t.slice(t.indexOf('{'));
+  }
+  if (out.verbale) out.verbale = out.verbale.replace(/^```\w*\n?|```\s*$/g, '').trim();
+  return out;
 }
 // Reply "#12 P2: text" lines -> Map(id -> { text, spk }). Tolerates bullets, bold and code fences; the speaker code is optional.
 export function parseFixReply(text) {

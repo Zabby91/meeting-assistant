@@ -863,3 +863,7 @@ b.doubt { font-weight: 600; }
 .doubtbar b { color: var(--acc-t); font-size: 20px; margin-right: 4px; }
 .doubtbar span { display: block; font-size: 13px; color: var(--dim); margin-top: 2px; }
 #doubtfix { width: 100%; margin: 6px 0 10px; }
+/* one card that starts the all-in-one Claude step */
+.allcard { margin: 18px 0; padding: 18px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line); }
+.allcard p { margin: 0 0 14px; font-size: 16px; line-height: 1.45; color: var(--text); }
+.steps3 .step small { display: block; margin-bottom: 6px; }
