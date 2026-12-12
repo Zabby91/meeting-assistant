@@ -32,7 +32,7 @@ function transcriptLines(m, L) {
 // Third-person minutes (verbale) of the meeting, as plain text.
 export function buildVerbalePrompt(m) {
   const L = [];
-  L.push('Below is the transcript of a meeting' + (m.title ? ` ("${m.title}")` : '') + '. I am an Italian notary. Rewrite it as a "verbale" in Italian.');
+  L.push('Below is the transcript of a meeting' + (m.title ? ` ("${m.title}")` : '') + '. I am Filippo, an Italian notary. Rewrite it as a "verbale" in Italian.');
   L.push('');
   L.push('Rules:');
   L.push('- Report each intervention in the third person, in the order it was made, naming who speaks, in the style of Italian minutes: "Il dott. Rossi dichiara che...", "Il Presidente fa presente che...", "Il socio Bianchi chiede se...".');
@@ -50,7 +50,7 @@ export function buildVerbalePrompt(m) {
 }
 // A question about one critical point, with the meeting attached.
 export function buildIssuePrompt(m, it) {
-  const L = [it.prompt || it.issue, '', 'I am an Italian notary. Answer in Italian. Before answering, ask me anything that is unclear. Quote the rules you rely on, and say plainly when you are not sure.', LEGAL.slice(2), '', 'For context, this is the meeting where the point came up' + (m.kind ? ' (' + m.kind + ')' : '') + '.', ''];
+  const L = [it.prompt || it.issue, '', 'I am Filippo, an Italian notary. Answer in Italian. Before answering, ask me anything that is unclear. Quote the rules you rely on, and say plainly when you are not sure.', LEGAL.slice(2), '', 'For context, this is the meeting where the point came up' + (m.kind ? ' (' + m.kind + ')' : '') + '.', ''];
   transcriptLines(m, L);
   return L.join('\n');
 }
@@ -67,7 +67,7 @@ export function buildPrompt(m) {
   const L = [];
   L.push('Below is the transcript of a meeting I recorded' + (m.title ? ` ("${m.title}")` : '') + '. Turn it into my to-do list.');
   L.push('');
-  L.push('I am an Italian notary and this is a meeting with clients or their advisers. Include every action item: things I or my office must do, things the client or other people must send or do, decisions to follow up on, and points to check in a document.');
+  L.push('I am Filippo, an Italian notary (in the transcript I may appear as Filippo, Notaio or an unnamed Persona), and this is a meeting with clients or their advisers. Include every action item: things I or my office must do, things the client or other people must send or do, decisions to follow up on, and points to check in a document.');
   L.push('');
   L.push('Each transcript line looks like: [hh:mm:ss] Speaker {slide N}: text. The {slide N} tag is the document (a page of a PDF, or a photo of a paper) the app believes was being discussed; it can be wrong or missing, so use what people actually say to decide which document a task is about.');
   L.push('');
