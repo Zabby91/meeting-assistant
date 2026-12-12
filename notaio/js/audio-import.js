@@ -130,7 +130,7 @@ async function parseMp4(file) {
     if (freqIdx === 15) { const i = FREQS.indexOf(rate); freqIdx = i >= 0 ? i : 4; }
     return { sizes, offs, n: s, aot: aot >= 1 && aot <= 4 ? aot : 2, aotRaw, freqIdx, chan, rate, asc, tsrp, created };
   }
-  throw new Error('no audio track found in this file');
+  throw new Error('nessuna traccia audio in questo file');
 }
 
 // Preferred path: the browser's own AAC decoder (WebCodecs), given the file's exact decoder settings.
@@ -176,7 +176,7 @@ async function importMp4WebCodecs(m, file, info, onProgress) {
     if (fail) throw fail;
     for (const o of out) await w.push(o);
   } finally { try { dec.close(); } catch {} }
-  if (!got) throw new Error('the audio could not be decoded');
+  if (!got) throw new Error('non riesco a decodificare l\'audio');
   await w.done();
   m.importPath = 'webcodecs';
   return true;
@@ -220,9 +220,9 @@ async function importMp4(m, file, info, onProgress) {
 }
 
 async function importWhole(m, file, onProgress) {
-  if (file.size > 60e6) throw new Error('this file is too large to import in this format. Convert it to M4A or MP4 first');
+  if (file.size > 60e6) throw new Error('file troppo grande per questo formato. Convertilo prima in M4A o MP4');
   const ctx = new (AC())();
-  onProgress('Decoding audio…');
+  onProgress('Decodifico l\'audio…');
   let audio;
   try { audio = await decode(ctx, await file.arrayBuffer()); } finally { try { ctx.close(); } catch {} }
   onProgress('Preparing…');

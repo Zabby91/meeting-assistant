@@ -241,7 +241,7 @@ const toastEl = $('#toast');
 if (toastEl) new MutationObserver(safe(() => {
   if (toastEl.hidden) return;
   toastEl.classList.remove('fx-toast', 'fx-copied'); void toastEl.offsetWidth;
-  toastEl.classList.add('fx-toast'); if (/^(Copied|Prompt copied)/.test(toastEl.textContent)) toastEl.classList.add('fx-copied');
+  toastEl.classList.add('fx-toast'); if (/^(Copiat|Messaggio copiato)/.test(toastEl.textContent)) toastEl.classList.add('fx-copied');
 })).observe(toastEl, { attributes: true, attributeFilter: ['hidden'], childList: true, characterData: true, subtree: true });
 
 // ---- exported hooks the app calls -------------------------------------------------------------
@@ -271,7 +271,7 @@ export const fx = {
   // 15: the "Saved" tick draws itself
   saved: safe((sub = '') => {
     const c = document.createElement('div'); c.className = 'fx-saved';
-    c.innerHTML = `<svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="#1F55D6" stroke-width="4" stroke-linecap="round" aria-hidden="true"><circle cx="32" cy="32" r="27" transform="rotate(-90 32 32)"/><path d="M21 33l8 8 15-16"/></svg><b>Saved</b><span>${sub.replace(/[<&]/g, '')}</span>`;
+    c.innerHTML = `<svg width="64" height="64" viewBox="0 0 64 64" fill="none" stroke="#E4676F" stroke-width="4" stroke-linecap="round" aria-hidden="true"><circle cx="32" cy="32" r="27" transform="rotate(-90 32 32)"/><path d="M21 33l8 8 15-16"/></svg><b>Salvata</b><span>${sub.replace(/[<&]/g, '')}</span>`;
     document.body.appendChild(c); requestAnimationFrame(() => requestAnimationFrame(() => c.classList.add('go')));
     setTimeout(() => { c.classList.add('out'); setTimeout(() => c.remove(), 350); }, 1800);
   }),
@@ -279,7 +279,7 @@ export const fx = {
   hello: safe((names) => {
     if (!names.length) return;
     const c = document.createElement('div'); c.className = 'fx-hello';
-    c.innerHTML = `<span class="fx-hand">👋</span><span><b>Hi ${names.slice(0, 3).map((n) => n.replace(/[<&]/g, '')).join(', ')}${names.length > 3 ? ' and others' : ''}</b><small>Recognised by voice</small></span>`;
+    c.innerHTML = `<span class="fx-hand">👋</span><span><b>Ciao ${names.slice(0, 3).map((n) => n.replace(/[<&]/g, '')).join(', ')}${names.length > 3 ? ' e altri' : ''}</b><small>Riconosciuti dalla voce</small></span>`;
     document.body.appendChild(c); requestAnimationFrame(() => requestAnimationFrame(() => c.classList.add('show')));
     setTimeout(() => { c.classList.remove('show'); setTimeout(() => c.remove(), 450); }, 3200);
   }),

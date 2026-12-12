@@ -10,7 +10,7 @@ const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 export function autoTitle(m) {
   const t = topicTitle(m); if (!t) return null;
   const used = new Set((m.segments || []).map((s) => s.spk));
-  const who = [...new Set(Object.entries(m.speakers || {}).filter(([k, n]) => used.has(+k) && n && !/^speaker \d+$/i.test(n)).map(([, n]) => n))].slice(0, 3);
+  const who = [...new Set(Object.entries(m.speakers || {}).filter(([k, n]) => used.has(+k) && n && !/^(speaker|persona) \d+$/i.test(n)).map(([, n]) => n))].slice(0, 3);
   return who.length ? `${t} · ${who.join(', ')}` : t;
 }
 function topicTitle(m) {
@@ -30,7 +30,7 @@ function topicTitle(m) {
   }
   const top = Object.keys(seen).filter((k) => seen[k] >= 2).sort((a, b) => seen[b] * Math.min(b.length, 9) - seen[a] * Math.min(a.length, 9)).slice(0, 3).map((k) => form[k]);
   if (top.length < 2) return null;
-  return cap(top.length === 3 ? `${top[0]}, ${top[1]} and ${top[2]}` : `${top[0]} and ${top[1]}`);
+  return cap(top.length === 3 ? `${top[0]}, ${top[1]} e ${top[2]}` : `${top[0]} e ${top[1]}`);
 }
 
 // The title Claude put in its reply ({"title": "...", "tasks": [...]}), if any.

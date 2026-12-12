@@ -39,13 +39,13 @@ export class ZipWriter {
 export async function readZip(file) {
   const tailLen = Math.min(file.size, 66000), tail = new DataView(await file.slice(file.size - tailLen).arrayBuffer());
   let p = tail.byteLength - 22; while (p >= 0 && tail.getUint32(p, true) !== 0x06054b50) p--;
-  if (p < 0) throw new Error('this is not a backup file');
+  if (p < 0) throw new Error('non è un file di backup');
   const n = tail.getUint16(p + 10, true), size = tail.getUint32(p + 12, true), start = tail.getUint32(p + 16, true);
   const cd = new DataView(await file.slice(start, start + size).arrayBuffer());
   const entries = {}; let o = 0;
   for (let i = 0; i < n; i++) {
-    if (cd.getUint32(o, true) !== 0x02014b50) throw new Error('the backup file is damaged');
-    if (cd.getUint16(o + 10, true) !== 0) throw new Error('this zip was not made by the app');
+    if (cd.getUint32(o, true) !== 0x02014b50) throw new Error('il file di backup è danneggiato');
+    if (cd.getUint16(o + 10, true) !== 0) throw new Error('questo zip non è stato creato dall\'app');
     const len = cd.getUint32(o + 20, true), nl = cd.getUint16(o + 28, true), xl = cd.getUint16(o + 30, true), cl = cd.getUint16(o + 32, true), off = cd.getUint32(o + 42, true);
     entries[dec.decode(new Uint8Array(cd.buffer, o + 46, nl))] = { off, len, nl };
     o += 46 + nl + xl + cl;
@@ -99,14 +99,14 @@ export async function makeBackup({ audio }, onProgress = () => {}) {
 // What a backup file holds, before restoring it.
 export async function inspectBackup(file) {
   const z = await readZip(file), man = await z.json('manifest.json');
-  if (!man || man.app !== 'meeting-assistant') throw new Error('this is not a backup made by this app');
+  if (!man || man.app !== 'meeting-assistant') throw new Error('non è un backup creato da questa app');
   return man;
 }
 
 // Adds the meetings and voices of a backup to this phone. Meetings already here are kept unless replace is set.
 export async function restoreBackup(file, { replace }, onProgress = () => {}) {
   const z = await readZip(file), man = await z.json('manifest.json');
-  if (!man || man.app !== 'meeting-assistant') throw new Error('this is not a backup made by this app');
+  if (!man || man.app !== 'meeting-assistant') throw new Error('non è un backup creato da questa app');
   const d = await openDb(), out = { added: 0, replaced: 0, kept: 0, voices: 0 };
   try {
     const have = new Set(await req(d.transaction('meetings').objectStore('meetings').getAllKeys()));

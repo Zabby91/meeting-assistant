@@ -57,7 +57,7 @@ export async function importPptx(m, file) {
   const xml = async (p) => { const f = zip.file(p); return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null; };
   const pres = await xml('ppt/presentation.xml');
   const rels = await xml('ppt/_rels/presentation.xml.rels');
-  if (!pres || !rels) throw new Error('This does not look like a PowerPoint file.');
+  if (!pres || !rels) throw new Error('Non sembra un file PowerPoint.');
   const relMap = {};
   for (const r of rels.getElementsByTagName('Relationship')) relMap[r.getAttribute('Id')] = r.getAttribute('Target');
   const ids = [...pres.getElementsByTagName('p:sldId')].map((e) => e.getAttribute('r:id'));
@@ -82,7 +82,7 @@ export async function importPptx(m, file) {
     }
     slides.push({ n: i + 1, title: (title || lines[0] || `Slide ${i + 1}`).slice(0, 120), text: lines.join('\n'), img: null, source: 'pptx' });
   }
-  if (!slides.length) throw new Error('No slides found in this file.');
+  if (!slides.length) throw new Error('Nessuna pagina trovata in questo file.');
   m.slides = slides; m.deckName = file.name;
   await db.putMeeting(m);
 }

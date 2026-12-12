@@ -56,7 +56,7 @@ function acceptToken(token, expiresIn) {
 
 // Must be called straight from a tap (pop-ups need one).
 export function signIn({ silent = false, popup = standalone() } = {}) {
-  if (!clientId()) throw new Error('Add the Google client ID first');
+  if (!clientId()) throw new Error('Prima aggiungi il Google client ID');
   const state = (popup ? 'p.' : 'r.') + Math.random().toString(36).slice(2);
   if (!popup) {
     sessionStorage.setItem('syncState', state);
@@ -66,9 +66,9 @@ export function signIn({ silent = false, popup = standalone() } = {}) {
   }
   localStorage.setItem('syncPopupState', state);
   const win = window.open(authUrl(state, silent), 'ma-google-signin');
-  if (!win) { lastError = 'The sign-in window was blocked. Try again'; hooks.onStatus('idle'); return; }
+  if (!win) { lastError = 'La finestra di accesso è stata bloccata. Riprova'; hooks.onStatus('idle'); return; }
   clearTimeout(pendingPopup?.timer);
-  pendingPopup = { state, win, timer: setTimeout(() => { if (pendingPopup?.state === state && !tokenOk()) { lastError = 'Sign-in did not come back to the app'; hooks.onStatus('idle'); } }, 5 * 60e3) };
+  pendingPopup = { state, win, timer: setTimeout(() => { if (pendingPopup?.state === state && !tokenOk()) { lastError = 'L\'accesso non è tornato all\'app'; hooks.onStatus('idle'); } }, 5 * 60e3) };
 }
 
 function popupResult(d) {
@@ -77,7 +77,7 @@ function popupResult(d) {
   if (!want || d.state !== want) return;
   pendingPopup = null; localStorage.removeItem('syncPopupState'); localStorage.removeItem(HANDOFF);
   if (d.token) { acceptToken(d.token, d.expiresIn); hooks.onStatus('idle'); syncNow().catch((e) => console.warn('sync', e)); }
-  else { lastError = d.error === 'access_denied' ? 'Google sign-in was cancelled' : 'Google sign-in did not finish. Try again'; hooks.onStatus('idle'); }
+  else { lastError = d.error === 'access_denied' ? 'Accesso a Google annullato' : 'Accesso a Google non completato. Riprova'; hooks.onStatus('idle'); }
 }
 
 // At start-up: is this page Google coming back? Returns 'popup' when this page is the pop-up (the app must not start here).
@@ -93,8 +93,8 @@ function takeRedirect() {
     try { localStorage.setItem(HANDOFF, JSON.stringify({ ...d, at: Date.now() })); } catch {}
     // Same storage as the app (no opener needed): the app picks it up when it comes back to the front.
     document.body.innerHTML = `<div style="font:16px/1.5 -apple-system,system-ui,sans-serif;padding:48px 24px;text-align:center">
-      <h2 style="margin:0 0 8px">${d.token ? 'Signed in to Google' : 'Sign-in did not finish'}</h2>
-      <p style="color:#666">You can close this window and go back to the app.</p></div>`;
+      <h2 style="margin:0 0 8px">${d.token ? 'Accesso a Google effettuato' : 'Accesso non completato'}</h2>
+      <p style="color:#666">Puoi chiudere questa finestra e tornare all'app.</p></div>`;
     setTimeout(() => { try { window.close(); } catch {} }, 600);
     return 'popup';
   }
@@ -102,7 +102,7 @@ function takeRedirect() {
   if (!ok) return '';
   sessionStorage.removeItem('syncState');
   if (p.get('access_token')) acceptToken(p.get('access_token'), p.get('expires_in'));
-  else if (p.get('error')) lastError = p.get('error') === 'access_denied' ? 'Google sign-in was cancelled' : 'Sign in to Google again to keep syncing';
+  else if (p.get('error')) lastError = p.get('error') === 'access_denied' ? 'Accesso a Google annullato' : 'Accedi di nuovo a Google per continuare a sincronizzare';
   return '';
 }
 function listenForPopup() {
@@ -120,7 +120,7 @@ async function api(url, opts = {}) {
   if (!tokenOk()) throw new NeedSignIn();
   const r = await fetch(url, { ...opts, headers: { Authorization: 'Bearer ' + cfg.token, ...(opts.headers || {}) } });
   if (r.status === 401) { cfg.token = ''; saveCfg(); throw new NeedSignIn(); }
-  if (!r.ok) { let t = ''; try { t = (await r.json()).error?.message || ''; } catch {} throw new Error(`Google Drive said ${r.status}${t ? ': ' + t : ''}`); }
+  if (!r.ok) { let t = ''; try { t = (await r.json()).error?.message || ''; } catch {} throw new Error(`Google Drive ha risposto ${r.status}${t ? ': ' + t : ''}`); }
   return r;
 }
 async function listAll() {
@@ -142,7 +142,7 @@ async function upload(existing, name, props, body) {
     return (await api(`${base}?uploadType=multipart&fields=id`, { method, headers: { 'Content-Type': `multipart/related; boundary=${b}` }, body: multi })).json();
   }
   const r = await api(`${base}?uploadType=resumable&fields=id`, { method, headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': type, 'X-Upload-Content-Length': String(body.size) }, body: JSON.stringify(meta) });
-  const loc = r.headers.get('Location'); if (!loc) throw new Error('Google Drive did not accept the upload');
+  const loc = r.headers.get('Location'); if (!loc) throw new Error('Google Drive non ha accettato il caricamento');
   return (await api(loc, { method: 'PUT', headers: { 'Content-Type': type }, body })).json();
 }
 const download = async (f) => (await api(`${API}/${f.id}?alt=media`)).blob();
@@ -178,7 +178,7 @@ async function packMeeting(d, m) {
 
 async function unpackMeeting(d, blob, local) {
   const z = await readZip(blob), m = await z.json('meeting.json'), files = (await z.json('files.json')) || [];
-  if (!m || !m.id) throw new Error('a meeting in Google Drive is damaged');
+  if (!m || !m.id) throw new Error('una riunione su Google Drive è danneggiata');
   const id = m.id, remoteAudio = !m.textOnly && (m.samples || 0) > 0;
   const keepAudio = remoteAudio && hasAudio(local) && local.samples === m.samples;
   const dropAudio = !!local && hasAudio(local) && !keepAudio; // removed elsewhere, or more was recorded elsewhere
@@ -300,7 +300,7 @@ export function syncNow({ progress = () => {} } = {}) {
       if (r.changed.length) await hooks.onChange(r.changed);
       return r;
     } catch (e) {
-      lastError = e instanceof NeedSignIn ? 'Sign in to Google again to keep syncing' : (e.message || String(e));
+      lastError = e instanceof NeedSignIn ? 'Accedi di nuovo a Google per continuare a sincronizzare' : (e.message || String(e));
       throw e;
     } finally { running = null; hooks.onStatus('idle'); }
   })();

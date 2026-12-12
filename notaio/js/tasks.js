@@ -21,9 +21,9 @@ export function buildPrompt(m) {
   const L = [];
   L.push('Below is the transcript of a meeting I recorded' + (m.title ? ` ("${m.title}")` : '') + '. Turn it into my to-do list.');
   L.push('');
-  L.push('Most of the feedback in my meetings is about changing slides, so pay special attention to requests to change, add, remove, reorder or check something on a slide. Also include any other action items, decisions I need to follow up on, and things people asked me to send or verify.');
+  L.push('I am an Italian notary and this is a meeting with clients or their advisers. Include every action item: things I or my office must do, things the client or other people must send or do, decisions to follow up on, and points to check in a document.');
   L.push('');
-  L.push('Each transcript line looks like: [hh:mm:ss] Speaker {slide N}: text. The {slide N} tag is the slide the app believes was on screen; it can be wrong or missing, so use what people actually say to decide which slide a task is about.');
+  L.push('Each transcript line looks like: [hh:mm:ss] Speaker {slide N}: text. The {slide N} tag is the document (a page of a PDF, or a photo of a paper) the app believes was being discussed; it can be wrong or missing, so use what people actually say to decide which document a task is about.');
   L.push('');
   L.push('Reply with ONLY a JSON object in a ```json code block, with no text before or after, shaped like this:');
   L.push('{"title": "a short name for this meeting, 3 to 6 words, about its main topic", "tasks": [ ...one object per task... ]}');
@@ -33,15 +33,16 @@ export function buildPrompt(m) {
   L.push('');
   L.push('Rules:');
   L.push('- "time" must be copied exactly from the [hh:mm:ss] of the transcript line where the task is first raised.');
-  L.push('- "slide" is the slide number the task is about, or null if it is not about a slide.');
-  L.push('- One task per distinct change. Do not merge changes to different slides.');
-  L.push('- The transcript was made by automatic speech recognition, so fix obvious mis-hearings using the slide text.');
-  L.push('- Write the tasks and the title in the language of the meeting.');
+  L.push('- "slide" is the number of the document the task is about (from the document list below), or null if it is not about one.');
+  L.push('- One task per distinct action. Do not merge actions about different documents.');
+  L.push('- The transcript was made by automatic speech recognition, so fix obvious mis-hearings using the document text and normal Italian legal vocabulary.');
+  L.push('- Write the tasks and the title in Italian.');
   L.push('- The title must come before the tasks in the JSON, and must not be a date or the word "meeting" alone.');
   L.push('');
-  const people = [...new Set([...(m.attendees || []).map((a) => a.name), ...Object.values(m.speakers || {}).filter((n) => !/^speaker \d+$/i.test(n))])];
+  const people = [...new Set([...(m.attendees || []).map((a) => a.name), ...Object.values(m.speakers || {}).filter((n) => !/^(speaker|persona) \d+$/i.test(n))])];
   if (people.length) { L.push('People in the meeting: ' + people.join(', ') + '. Use these spellings for names.'); L.push(''); }
   if ((m.about || '').trim()) { L.push('What this meeting is about, in my words before it started: ' + m.about.trim().replace(/\s+/g, ' ') + ' Use this to judge which requests matter and who they are for.'); L.push(''); }
+  if (m.kind) { L.push('Type of matter: ' + m.kind + '. Look in particular for what this type of deed usually needs.'); L.push(''); }
   if ((m.focus || []).length) { L.push('For this meeting, pay most attention to: ' + m.focus.join(', ').toLowerCase() + '.'); L.push(''); }
   if (slides.length) {
     L.push('=== SLIDES ===');
@@ -54,7 +55,7 @@ export function buildPrompt(m) {
   L.push('=== TRANSCRIPT ===');
   let last = null;
   for (const s of m.segments || []) {
-    const spk = (m.speakers && m.speakers[s.spk]) || 'Speaker ' + (s.spk + 1);
+    const spk = (m.speakers && m.speakers[s.spk]) || 'Persona ' + (s.spk + 1);
     const tag = s.slide ? ` {slide ${s.slide}}` : '';
     // merge consecutive lines of the same speaker and slide to keep the prompt short
     if (last && last.spk === s.spk && last.slide === s.slide && s.start - last.t0 < 30) { L[L.length - 1] += ' ' + s.text; continue; }
@@ -146,7 +147,7 @@ const WORK_RULES = (many) => [
 export function buildTaskPrompt(m, task) {
   const slides = getSlides(m);
   const s = task.slide ? slides.find((x) => x.n === task.slide) : null;
-  const name = (i) => (m.speakers && m.speakers[i]) || 'Speaker ' + (i + 1);
+  const name = (i) => (m.speakers && m.speakers[i]) || 'Persona ' + (i + 1);
   const L = [];
   L.push('I need your help carrying out one action item from a meeting. Everything you need to know about it is below.');
   L.push('', '## The task', task.text);
@@ -171,14 +172,14 @@ export function buildTaskPrompt(m, task) {
   }
   L.push('', '## How I want you to work');
   L.push(...WORK_RULES(false));
-  L.push('', 'Reply in the language of the transcript.');
+  L.push('', 'Reply in Italian.');
   return L.join('\n');
 }
 
 // Prompts asking Claude to carry out several chosen tasks, from one meeting or from several.
 function meetingSection(m, tasks, first) {
   const slides = getSlides(m);
-  const name = (i) => (m.speakers && m.speakers[i]) || 'Speaker ' + (i + 1);
+  const name = (i) => (m.speakers && m.speakers[i]) || 'Persona ' + (i + 1);
   const L = [];
   L.push(`Meeting: ${m.title || 'Untitled'} (${new Date(m.createdAt).toLocaleDateString([], { dateStyle: 'medium' })})`);
   if (m.about) L.push(`What it was about: ${m.about}`);
@@ -219,6 +220,6 @@ export function buildTasksPrompt(groups) {
   groups.forEach((g, i) => { L.push('', groups.length > 1 ? `## Meeting ${i + 1}` : '## Context and tasks', ...meetingSection(g.m, g.tasks, n)); n += g.tasks.length; });
   L.push('', '## How I want you to work');
   L.push(...WORK_RULES(true));
-  L.push('', 'Reply in the language of the transcript.');
+  L.push('', 'Reply in Italian.');
   return L.join('\n');
 }

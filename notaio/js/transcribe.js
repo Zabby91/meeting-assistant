@@ -18,7 +18,7 @@ function getWorker() {
     }
   };
   worker.onerror = (e) => {
-    for (const w of waits.values()) w.reject(new Error(navigator.onLine === false ? 'No internet connection. The speech and voice models have to download once before they work offline' : e.message || 'Worker crashed'));
+    for (const w of waits.values()) w.reject(new Error(navigator.onLine === false ? 'Manca la connessione a internet. I modelli vanno scaricati una volta prima di funzionare offline' : e.message || 'Worker crashed'));
     waits.clear(); worker = null;
   };
   return worker;

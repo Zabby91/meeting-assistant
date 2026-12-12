@@ -130,7 +130,7 @@ export async function captureSnippet(seconds, onTick = () => {}) {
     if (ctx.state !== 'running') await ctx.resume();
     const want = seconds * SR, parts = []; let n = 0;
     await new Promise((resolve, reject) => {
-      const to = setTimeout(() => reject(new Error('no sound from the microphone')), (seconds + 8) * 1000);
+      const to = setTimeout(() => reject(new Error('nessun suono dal microfono')), (seconds + 8) * 1000);
       node.port.onmessage = (e) => {
         parts.push(e.data); n += e.data.length;
         let pk = 0; for (let i = 0; i < e.data.length; i += 8) pk = Math.max(pk, Math.abs(e.data[i]));

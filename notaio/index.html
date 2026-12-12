@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="it">
 <head>
 <script>
 // This copy shares its web address with the main app, so keep its saved settings apart from the main app's.
@@ -9,10 +9,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Notaio</title>
-<meta name="theme-color" content="#FFFFFF">
+<meta name="theme-color" content="#141516">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Notaio">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
@@ -23,11 +23,11 @@
 <body>
 <div id="app"></div>
 <div id="playerbar" hidden>
-  <button id="pp" aria-label="Play or pause">▶</button>
-  <button id="back10" aria-label="Back 10 seconds">−10</button>
+  <button id="pp" aria-label="Ascolta o pausa">▶</button>
+  <button id="back10" aria-label="Indietro di 10 secondi">−10</button>
   <input id="seek" type="range" min="0" max="1" step="0.1" value="0">
   <span id="ptime">00:00</span>
-  <button id="rate" aria-label="Playback speed">1×</button>
+  <button id="rate" aria-label="Velocità">1×</button>
   <audio id="audio" preload="metadata" playsinline></audio>
 </div>
 <div id="sheet" hidden><div id="sheet-bg"></div><div id="sheet-body"></div></div>
@@ -35,8 +35,8 @@
   <video id="camv" playsinline autoplay muted></video>
   <div id="camflash"></div>
   <div id="cambar">
-    <button id="camclose">Close</button>
-    <button id="camshot" aria-label="Take photo"></button>
+    <button id="camclose">Chiudi</button>
+    <button id="camshot" aria-label="Scatta la foto"></button>
     <span id="camcount"></span>
   </div>
 </div>

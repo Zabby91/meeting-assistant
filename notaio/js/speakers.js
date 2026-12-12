@@ -206,7 +206,7 @@ export async function detectSpeakers(m, { count = 0, neural = false } = {}, onSt
     if (!s.spkManual && s.end - s.start < 1.2 && segs[i - 1].spk === segs[i + 1].spk && s.start - segs[i - 1].end < 1) s.spk = segs[i - 1].spk;
   }
   m.speakers = m.speakers || {};
-  for (let j = 0; j < C.length; j++) if (!m.speakers[j]) m.speakers[j] = 'Speaker ' + (j + 1);
+  for (let j = 0; j < C.length; j++) if (!m.speakers[j]) m.speakers[j] = 'Persona ' + (j + 1);
   m.speakerMethod = usedNeural ? 'neural' : 'basic';
   return C.length;
 }

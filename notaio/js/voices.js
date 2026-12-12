@@ -95,7 +95,7 @@ async function upsert(name, vec, me) {
 // Save a speaker of this meeting as a voice for all future meetings.
 export async function rememberSpeaker(m, spk, name, me, onStatus) {
   const vecs = await speakerVectors(m, [spk], onStatus);
-  if (!vecs[spk]) throw new Error('not enough clear speech from this person yet');
+  if (!vecs[spk]) throw new Error('non c\'è ancora abbastanza parlato chiaro di questa persona');
   const v = await upsert(name, vecs[spk], me);
   m.speakerVoice = m.speakerVoice || {}; m.speakerVoice[spk] = v.id;
   if (me) m.meSpk = spk;
@@ -106,7 +106,7 @@ export async function rememberSpeaker(m, spk, name, me, onStatus) {
 export async function enrollSample(name, pcm, me, onStatus) {
   const clips = [];
   for (let i = 0; i + SR * 3 <= pcm.length; i += SR * 5) clips.push(pcm.slice(i, Math.min(pcm.length, i + SR * 5)));
-  if (!clips.length) throw new Error('the sample is too short');
+  if (!clips.length) throw new Error('il campione è troppo corto');
   return upsert(name, meanVec(await embed(clips, onStatus)), me);
 }
 
