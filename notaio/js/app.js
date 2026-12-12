@@ -217,11 +217,15 @@ function render() {
   if (S.view !== 'home') { document.body.classList.remove('night'); document.body.style.background = ''; document.documentElement.style.background = ''; }
   const tc = $('meta[name=theme-color]'); if (tc) tc.content = live ? '#1F55D6' : S.view === 'home' && isNight() ? '#14204A' : '#FFFFFF';
   if (S.view === 'home') return renderHome();
+  sipOff = true; // the opening is only for arriving on Home
   if (S.view === 'alltasks') return renderAllTasks();
   if (S.view === 'allmeetings') return renderAllMeetings();
   renderMeeting();
 }
 
+// "Sipario": the opening of the Home. It plays once, when the app opens on Home: the logo shows in the middle of the
+// screen, glides to its corner, then the page rises. A re-render in the first seconds carries on from where it was.
+let sipStart = 0, sipOff = false;
 async function renderHome() {
   S.list = await db.listMeetings();
   const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -242,8 +246,10 @@ async function renderHome() {
   const next = planned.filter((m) => m.when && new Date(m.when).getTime() > Date.now() - 36e5).sort((x, y) => new Date(x.when) - new Date(y.when))[0] || planned[0];
   const nextCard = next ? `<button class="nextcard" data-act="open" data-id="${next.id}"><span class="lab">${next.when ? 'Prossima · ' + new Date(next.when).toLocaleString('it-IT', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : 'Da registrare'}</span><b>${esc(next.title)}</b><span class="sub">${[next.kind || '', (next.attendees || []).length ? `${next.attendees.length} ${next.attendees.length === 1 ? 'persona' : 'persone'}` : '', hasDeck(next) ? 'documento caricato' : ''].filter(Boolean).join(' · ') || 'Pronta da registrare'}</span></button>` : '';
   const recent = S.list.filter((m) => m !== next).slice(0, 5);
-  app.innerHTML = `<div class="page home">
-    <div class="homebar"><img class="brandlogo" src="icons/znr-logo.png" alt="ZNR Notai" width="96" height="48"><button class="iconbtn sqbtn" data-act="homemenu" aria-label="Menu: voci e impostazioni">${ICON.dots}</button></div>
+  if (!sipStart && !sipOff) sipStart = performance.now();
+  const sipT = sipOff ? 1e9 : performance.now() - sipStart, sip = sipT < 2800;
+  app.innerHTML = `<div class="page home${sip ? ' sip' : ''}"${sip ? ` style="--sip-t:-${(sipT / 1000).toFixed(2)}s"` : ''}>
+    <div class="homebar"><img class="brandlogo" data-act="logonod" src="icons/znr-logo.png" alt="ZNR Notai" width="96" height="48"><button class="iconbtn sqbtn" data-act="homemenu" aria-label="Menu: voci e impostazioni">${ICON.dots}</button></div>
     <div class="lab datelab">${esc(dateLbl)}</div>
     <h1>Le tue<br><em>riunioni</em></h1>
     ${crashNote ? `<div class="warn">${esc(crashNote)}</div>` : ''}
@@ -262,6 +268,11 @@ async function renderHome() {
     ${recent.length ? '<p class="small dim" style="margin:6px 0 0;font-weight:400">Per eliminare una riunione, scorrila a sinistra.</p>' : ''}
     ${S.list.length > 5 ? `<button class="wide" data-act="allmeetings">Vedi tutte le ${S.list.length} riunioni</button>` : ''}
     <div class="micdock"><button class="micbig" data-act="new" aria-label="Inizia a registrare">${ICON.mic}</button></div></div>`;
+  if (sip) { // where the logo starts: the middle of the screen, whatever its size (closed or open Fold)
+    const bar = $('.homebar'), logo = $('.brandlogo'), r = bar.getBoundingClientRect();
+    logo.style.setProperty('--dx', (innerWidth / 2 - (r.left + logo.offsetWidth / 2)).toFixed(0) + 'px');
+    logo.style.setProperty('--dy', (innerHeight * .42 - (r.top + r.height / 2)).toFixed(0) + 'px');
+  }
 }
 
 // The four-dot menu on Home: Voices and Settings live here.
@@ -1452,6 +1463,7 @@ const actions = {
   },
   async voicedel(el) { if (!confirm('Eliminare questa voce salvata?')) return; await db.deleteVoice(el.dataset.id); render(); homeMenu('voices'); },
   homemenu() { homeMenu(); },
+  logonod(el) { el.classList.remove('nod'); void el.offsetWidth; el.classList.add('nod'); },
   menutab(el) { homeMenu(el.dataset.tab); },
   async voicerename(el) {
     const v = (await db.listVoices()).find((x) => x.id === el.dataset.id); if (!v) return;

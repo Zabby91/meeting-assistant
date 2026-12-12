@@ -131,3 +131,17 @@ html.fx-calm .fx-hello, html.fx-calm .fx-cheer, html.fx-calm .fx-saved, html.fx-
 html.fx-calm .fx-hello { transform: none; opacity: 0; } html.fx-calm .fx-hello.show { opacity: 1; }
 html.fx-calm .fx-saved circle, html.fx-calm .fx-saved path { stroke-dashoffset: 0; }
 html.fx-calm .recbtn::before { opacity: 0; }
+
+/* "Sipario": the opening of the Home (Francesco's pick, 2026-12-12). Transform and opacity only. Plays once, when the app opens. */
+@keyframes sip-logo { 0% { opacity: 0; transform: translate(var(--dx, 0), var(--dy, 0)) scale(1.5); } 22%, 52% { opacity: 1; transform: translate(var(--dx, 0), var(--dy, 0)) scale(1.7); } }
+@keyframes sip-rise { from { opacity: 0; transform: translateY(16px); } }
+@keyframes sip-pop { from { opacity: 0; transform: scale(.4); } }
+@keyframes sip-nod { to { transform: rotateY(360deg); } }
+.home.sip .brandlogo { animation: sip-logo 1.5s cubic-bezier(.6,0,.2,1) var(--sip-t, 0s) backwards; }
+.home.sip .homebar .sqbtn, .home.sip > *:not(.homebar):not(.micdock) { animation: sip-rise .55s cubic-bezier(.2,.7,.2,1) backwards; animation-delay: calc(1.15s + var(--n, 0) * 65ms + var(--sip-t, 0s)); }
+.home.sip > :nth-child(2) { --n: 1; } .home.sip > :nth-child(3) { --n: 2; } .home.sip > :nth-child(4) { --n: 3; } .home.sip > :nth-child(5) { --n: 4; } .home.sip > :nth-child(6) { --n: 5; }
+.home.sip > :nth-child(7) { --n: 6; } .home.sip > :nth-child(8) { --n: 7; } .home.sip > :nth-child(9) { --n: 8; } .home.sip > :nth-child(10) { --n: 9; } .home.sip > :nth-child(n+11) { --n: 10; }
+.home.sip .micdock .micbig { animation: sip-pop .6s cubic-bezier(.3,1.5,.5,1) calc(2s + var(--sip-t, 0s)) backwards; }
+.brandlogo { cursor: pointer; } .brandlogo.nod { animation: sip-nod .8s cubic-bezier(.4,0,.2,1); }
+@media (prefers-reduced-motion: reduce) { .home.sip .brandlogo, .home.sip .homebar .sqbtn, .home.sip > *, .home.sip .micdock .micbig, .brandlogo.nod { animation: none !important; } }
+html.fx-calm .home.sip .brandlogo, html.fx-calm .home.sip .homebar .sqbtn, html.fx-calm .home.sip > *, html.fx-calm .home.sip .micdock .micbig, html.fx-calm .brandlogo.nod { animation: none !important; }
