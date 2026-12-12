@@ -786,3 +786,9 @@ input[type=range] { accent-color: var(--acc-t); }
 .ttsw button { background: none; color: var(--dim); padding: 9px; font-size: 14px; font-weight: 600; border-radius: 10px; }
 .ttsw button.on { background: var(--card2); color: var(--txt); }
 .sumcard.verb p { font-size: 16px; }
+/* Wide screens (open Galaxy Z Fold, tablets): bigger type, centred sheets */
+@media (min-width: 600px) {
+  #app, #sheet-body, #toast { zoom: 1.18; }
+  #sheet-body { max-width: 640px; margin-left: auto; margin-right: auto; left: 0; right: 0; }
+}
+@media (max-width: 359px) { .tabs.t5 button { font-size: 12px; padding: 9px 3px; } }
