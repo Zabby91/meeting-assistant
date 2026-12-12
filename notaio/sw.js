@@ -1,5 +1,5 @@
 // Offline support: app files are network-first (so updates arrive), libraries and CDN files cache-first.
-const V = 'nt-v9';
+const V = 'nt-v10';
 // Multi-core mode: serve the app with cross-origin isolation headers so WebAssembly threads are allowed.
 const COI = new URL(location.href).searchParams.get('coi') === '1';
 function iso(r) {
@@ -31,6 +31,7 @@ self.addEventListener('fetch', (e) => {
   if (url.hostname === 'cdn.jsdelivr.net' || (same && url.pathname.includes('/vendor/'))) {
     e.respondWith(caches.open(V).then(async (c) => (await c.match(req)) || fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; })).then((r) => (same ? iso(r) : r)));
   } else if (same) {
-    e.respondWith(fetch(req).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(V).then((c) => c.put(req, cp)); } return r; }).catch(() => caches.match(req, { ignoreSearch: true }).then((r) => r || caches.match('index.html'))).then(iso));
+    // 'no-cache': always ask the server, so a new version shows at once (GitHub Pages lets browsers keep files for 10 minutes)
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then((r) => { if (r.ok) { const cp = r.clone(); caches.open(V).then((c) => c.put(req, cp)); } return r; }).catch(() => caches.match(req, { ignoreSearch: true }).then((r) => r || caches.match('index.html'))).then(iso));
   }
 });
