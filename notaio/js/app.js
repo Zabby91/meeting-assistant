@@ -11,7 +11,7 @@ import { transcribeMeeting, resetWorker, asrModel } from './transcribe.js';
 import { detectSpeakers } from './speakers.js';
 import { reviewClips, clipPcm, applyReview, identifySpeakers, rememberSpeaker, enrollSample, MATCH } from './voices.js';
 import { getSlides, hasDeck, importPdf, importPptx, linkSlides } from './slides.js';
-import { buildPrompt, buildTaskPrompt, buildTasksPrompt, parseReply, fmtTime, groupTasks, tasksAsText } from './tasks.js';
+import { buildPrompt, buildTaskPrompt, buildTasksPrompt, parseReply, fmtTime, groupTasks, tasksAsText, buildVerbalePrompt, buildIssuePrompt, issuesFromReply } from './tasks.js';
 import { fx } from './fx.js';
 import { sceneHtml } from './scene.js';
 
@@ -707,6 +707,8 @@ function slideChip(s) { return `<button class="sl ${s.slide ? '' : 'none'}" data
 function tabTranscript() {
   const m = S.m, segs = m.segments || [];
   if (!segs.length) return `<p class="dim center" style="margin-top:40px">${m.samples ? 'Non ancora trascritta. Vai su Registra e tocca Trascrivi.' : 'Prima registra la riunione.'}</p>${S.job ? jobHtml() : ''}`;
+  const sw = `<div class="ttsw"><button class="${S.ttView === 'verbale' ? '' : 'on'}" data-act="ttview" data-v="parlato">Parlato</button><button class="${S.ttView === 'verbale' ? 'on' : ''}" data-act="ttview" data-v="verbale">Verbale</button></div>`;
+  if (S.ttView === 'verbale') return sw + tabVerbale(m);
   const slides = getSlides(m), tasks = (m.tasks || []).filter((t) => t.t !== null && t.t !== undefined);
   let prevSlide = null, prevSpk = null, prevEnd = -1;
   const out = segs.map((s, i) => {
@@ -728,7 +730,7 @@ function tabTranscript() {
       ${mine.map((t) => `<button class="taskchip" data-act="tab" data-tab="tasks"><i>✓</i>${esc(t.text)}</button>`).join('')}</div></div>`;
     return h;
   }).join('');
-  return `${S.job ? jobHtml() : ''}<p class="small dim">Tocca una frase per riascoltarla. Tocca un nome per cambiarlo.</p>` + out;
+  return sw + `${S.job ? jobHtml() : ''}<p class="small dim">Tocca una frase per riascoltarla. Tocca un nome per cambiarlo.</p>` + out;
 }
 
 function slideThumb(s, cls = '') {
@@ -758,12 +760,24 @@ function tabSlides() {
   return h;
 }
 
+function tabVerbale(m) {
+  if (m.verbale) return `<div class="sumcard verb"><div class="lab">Verbale</div>${m.verbale.split(/\n+/).filter((x) => x.trim()).map((x) => `<p>${esc(x.trim())}</p>`).join('')}</div>
+    <button class="primary wide" data-act="copyverbale">Copia il verbale</button><button class="wide" data-act="redoverbale">Rifai</button>`;
+  return `<div class="steps3"><p class="stepsintro">Claude riscrive la riunione in <b>terza persona</b>, come un verbale. Tre passi:</p>
+    <div class="step"><span class="num">1</span><div class="grow"><b>Copia la riunione</b><button class="primary wide" data-act="copyverbprompt">Copia</button></div></div>
+    <div class="step"><span class="num">2</span><div class="grow"><b>Incollala in Claude e invia</b><a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="wide">Apri Claude</button></a></div></div>
+    <div class="step"><span class="num">3</span><div class="grow"><b>Copia la risposta e incollala qui</b><textarea id="verbreply" placeholder="Risposta di Claude"></textarea>
+      <div class="row"><button data-act="pasteverb">Incolla</button><button class="primary grow" data-act="saveverb">Fatto</button></div></div></div></div>`;
+}
 function tabSummary() {
   const m = S.m, sm = m.summary || [];
   if (!(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Prima serve il testo della riunione.</p>`;
   if (!sm.length) return `<div class="sumempty"><p class="dim center">Il riassunto lo scrive Claude, insieme ai to-do.</p><button class="primary wide" data-act="tab" data-tab="tasks">Crea riassunto e to-do</button></div>`;
+  const is = m.issues || [];
   return `<div class="sumcard"><div class="lab">Riassunto</div>${sm.map((x) => `<p>${esc(x)}</p>`).join('')}</div>
-    <button class="wide" data-act="copysummary">Copia il riassunto</button>`;
+    <button class="wide" data-act="copysummary">Copia il riassunto</button>
+    <div class="lab issuelab">Punti critici${is.length ? ' · ' + is.length : ''}</div>
+    ${is.length ? is.map((x, i) => `<div class="issue"><p>${esc(x.issue)}</p><button class="atc ink" data-act="issueprompt" data-i="${i}">✦ Chiedi a Claude</button></div>`).join('') : '<p class="dim small">Nessun punto critico trovato.</p>'}`;
 }
 function tabTasks() {
   const m = S.m;
@@ -1318,6 +1332,21 @@ const actions = {
     render(); processMeeting();
   },
   process() { closeSheet(); return processMeeting(); },
+  async issueprompt(el) {
+    const it = (S.m.issues || [])[+el.dataset.i]; if (!it) return;
+    await copy(buildIssuePrompt(S.m, it));
+    sheet(`<h2>Domanda copiata</h2><p class="small dim">Apri Claude, incolla e invia.</p><a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="primary wide">Apri Claude</button></a>`);
+  },
+  ttview(el) { S.ttView = el.dataset.v; render(); window.scrollTo(0, 0); },
+  async copyverbprompt() { await copy(buildVerbalePrompt(S.m)); },
+  async pasteverb() { try { $('#verbreply').value = await navigator.clipboard.readText(); } catch { toast('Tieni premuto nel riquadro e scegli Incolla'); } },
+  async saveverb() {
+    const t = ($('#verbreply').value || '').replace(/^```\w*\n?|```\s*$/g, '').trim();
+    if (t.length < 20) return toast('Incolla qui la risposta di Claude');
+    S.m.verbale = t; await save(); toast('Verbale salvato'); render(); window.scrollTo(0, 0);
+  },
+  async copyverbale() { await copy(S.m.verbale || ''); },
+  async redoverbale() { if (!confirm('Rifare il verbale?')) return; delete S.m.verbale; await save(); render(); },
   async copysummary() { await copy((S.m.summary || []).join('\n')); },
   async kind(el) { const k = el.dataset.k; S.m.kind = S.m.kind === k ? null : k; await save(); render(); },
   async install() { const p = installPrompt; if (!p) return; installPrompt = null; p.prompt(); try { await p.userChoice; } catch {} render(); },
@@ -1528,6 +1557,7 @@ const actions = {
     if (prev.length && !confirm(`Sostituire i ${prev.length} to-do di prima?`)) { S.m.tasks = prev; return; }
     const ct = titleFromReply(txt); if (ct && !S.m.titleManual) { S.m.title = ct; S.m.titleFrom = 'claude'; }
     if (sm) S.m.summary = sm;
+    const is = issuesFromReply(txt); if (is) S.m.issues = is;
     S.m.tasks = tasks; await save(); toast(sm ? 'Riassunto e ' + tasks.length + ' to-do creati' : tasks.length + ' to-do creati'); if (sm) S.tab = 'summary'; render(); window.scrollTo(0, 0);
   },
   async toggle(el) { const t = S.m.tasks.find((x) => x.id == el.dataset.id); t.done = el.checked; await save(); el.closest('.task').classList.toggle('done', t.done); },

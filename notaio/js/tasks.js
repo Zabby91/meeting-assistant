@@ -16,6 +16,52 @@ export function parseTime(v) {
   return mm[3] !== undefined ? +mm[1] * 3600 + +mm[2] * 60 + +mm[3] : +mm[1] * 60 + +mm[2];
 }
 
+const LEGAL = '- The subject is legal: Italian notarial, corporate and civil law. The transcript was made by automatic speech recognition, which often mis-hears legal terms (for example "rogito", "usufrutto", "nuda proprietà", "atto di citazione", "s.r.l.", article numbers, names of parties). Read every line in that light, fix mis-hearings using the context and the documents, and use the correct legal terms. If a term stays doubtful, say so instead of guessing.';
+function transcriptLines(m, L) {
+  L.push('=== TRANSCRIPT ===');
+  let last = null;
+  for (const s of m.segments || []) {
+    const spk = (m.speakers && m.speakers[s.spk]) || 'Persona ' + (s.spk + 1);
+    const tag = s.slide ? ` {slide ${s.slide}}` : '';
+    // merge consecutive lines of the same speaker and slide to keep the prompt short
+    if (last && last.spk === s.spk && last.slide === s.slide && s.start - last.t0 < 30) { L[L.length - 1] += ' ' + s.text; continue; }
+    L.push(`[${fmtFull(s.start)}] ${spk}${tag}: ${s.text}`);
+    last = { spk: s.spk, slide: s.slide, t0: s.start };
+  }
+}
+// Third-person minutes (verbale) of the meeting, as plain text.
+export function buildVerbalePrompt(m) {
+  const L = [];
+  L.push('Below is the transcript of a meeting' + (m.title ? ` ("${m.title}")` : '') + '. I am an Italian notary. Rewrite it as a "verbale" in Italian.');
+  L.push('');
+  L.push('Rules:');
+  L.push('- Report each intervention in the third person, in the order it was made, naming who speaks, in the style of Italian minutes: "Il dott. Rossi dichiara che...", "Il Presidente fa presente che...", "Il socio Bianchi chiede se...".');
+  L.push('- Keep everything of substance that was said: statements, questions, answers, figures, dates, decisions and votes. Drop only greetings, repetitions and filler.');
+  L.push('- Add nothing that was not said. No comments, no conclusions of your own.');
+  L.push('- One paragraph per intervention. Plain text only: no headings, no lists, no bold.');
+  L.push(LEGAL);
+  L.push('- Speakers called "Persona 1", "Persona 2" have no name yet: keep those labels.');
+  L.push('- Reply with the verbale only, no text before or after.');
+  L.push('');
+  if (m.kind) { L.push('Type of matter: ' + m.kind + '.'); L.push(''); }
+  if ((m.about || '').trim()) { L.push('What the meeting is about: ' + m.about.trim().replace(/\s+/g, ' ')); L.push(''); }
+  transcriptLines(m, L);
+  return L.join('\n');
+}
+// A question about one critical point, with the meeting attached.
+export function buildIssuePrompt(m, it) {
+  const L = [it.prompt || it.issue, '', 'I am an Italian notary. Answer in Italian. Before answering, ask me anything that is unclear. Quote the rules you rely on, and say plainly when you are not sure.', LEGAL.slice(2), '', 'For context, this is the meeting where the point came up' + (m.kind ? ' (' + m.kind + ')' : '') + '.', ''];
+  transcriptLines(m, L);
+  return L.join('\n');
+}
+export function issuesFromReply(text) {
+  const clean = text.replace(/[\u201c\u201d]/g, '"');
+  const a = clean.indexOf('{'), b = clean.lastIndexOf('}'); if (a < 0 || b < a) return null;
+  try {
+    const v = JSON.parse(clean.slice(a, b + 1).replace(/,\s*([\]}])/g, '$1')); if (!Array.isArray(v.issues)) return null;
+    return v.issues.map((x) => (typeof x === 'string' ? { issue: x.trim(), prompt: x.trim() } : { issue: String(x.issue || x.title || '').trim(), prompt: String(x.prompt || x.issue || '').trim() })).filter((x) => x.issue);
+  } catch { return null; }
+}
 export function buildPrompt(m) {
   const slides = getSlides(m);
   const L = [];
@@ -26,9 +72,11 @@ export function buildPrompt(m) {
   L.push('Each transcript line looks like: [hh:mm:ss] Speaker {slide N}: text. The {slide N} tag is the document (a page of a PDF, or a photo of a paper) the app believes was being discussed; it can be wrong or missing, so use what people actually say to decide which document a task is about.');
   L.push('');
   L.push('Reply with ONLY a JSON object in a ```json code block, with no text before or after, shaped like this:');
-  L.push('{"title": "a short name for this meeting, 3 to 6 words, about its main topic", "summary": ["...", "..."], "tasks": [ ...one object per task... ]}');
+  L.push('{"title": "a short name for this meeting, 3 to 6 words, about its main topic", "summary": ["...", "..."], "issues": [ ...one object per critical point... ], "tasks": [ ...one object per task... ]}');
   L.push('');
   L.push('"summary" is the summary of the meeting: 3 to 6 short sentences in plain Italian, each one a separate string. Say what was discussed, what was decided, and what is still open. No legal jargon beyond what was said, nothing that was not said.');
+  L.push('');
+  L.push('"issues" are the critical points that came up: legal doubts, risks, things that do not add up, open questions that need study before the deed. Each one: {"issue": "the point in one short Italian sentence", "prompt": "a complete question in Italian that I can send to Claude to study this point: say who is involved, the facts from the meeting, and exactly what I need to know"}. Use an empty list if there are none. Do not invent problems.');
   L.push('');
   L.push('Each task object:');
   L.push('{"task": "clear instruction, starting with a verb", "slide": 7, "time": "00:12:34", "owner": "who should do it, or null", "requested_by": "speaker name or null", "quote": "a few words actually said"}');
@@ -37,9 +85,9 @@ export function buildPrompt(m) {
   L.push('- "time" must be copied exactly from the [hh:mm:ss] of the transcript line where the task is first raised.');
   L.push('- "slide" is the number of the document the task is about (from the document list below), or null if it is not about one.');
   L.push('- One task per distinct action. Do not merge actions about different documents.');
-  L.push('- The transcript was made by automatic speech recognition, so fix obvious mis-hearings using the document text and normal Italian legal vocabulary.');
-  L.push('- Write the tasks and the title in Italian.');
-  L.push('- The title and the summary must come before the tasks in the JSON. The title must not be a date or the word "meeting" alone.');
+  L.push(LEGAL);
+  L.push('- Write the title, the summary, the issues and the tasks in Italian.');
+  L.push('- The title, the summary and the issues must come before the tasks in the JSON. The title must not be a date or the word "meeting" alone.');
   L.push('');
   const people = [...new Set([...(m.attendees || []).map((a) => a.name), ...Object.values(m.speakers || {}).filter((n) => !/^(speaker|persona) \d+$/i.test(n))])];
   if (people.length) { L.push('People in the meeting: ' + people.join(', ') + '. Use these spellings for names.'); L.push(''); }
@@ -54,16 +102,7 @@ export function buildPrompt(m) {
     }
     L.push('');
   }
-  L.push('=== TRANSCRIPT ===');
-  let last = null;
-  for (const s of m.segments || []) {
-    const spk = (m.speakers && m.speakers[s.spk]) || 'Persona ' + (s.spk + 1);
-    const tag = s.slide ? ` {slide ${s.slide}}` : '';
-    // merge consecutive lines of the same speaker and slide to keep the prompt short
-    if (last && last.spk === s.spk && last.slide === s.slide && s.start - last.t0 < 30) { L[L.length - 1] += ' ' + s.text; continue; }
-    L.push(`[${fmtFull(s.start)}] ${spk}${tag}: ${s.text}`);
-    last = { spk: s.spk, slide: s.slide, t0: s.start };
-  }
+  transcriptLines(m, L);
   return L.join('\n');
 }
 
@@ -135,6 +174,7 @@ export function groupTasks(m) {
 
 // Prompt asking Claude to carry out one task from the list, after checking its understanding with me.
 const WORK_RULES = (many) => [
+  "Context: " + LEGAL.slice(2),
   `1. First, tell me ${many ? 'briefly, task by task, what you understand each one to be' : 'in two or three sentences what you understand the task to be'} and what the finished result should look like.${many ? ' Say if some tasks belong together or depend on each other, and propose the order to do them in.' : ''}`,
   '2. The files you need for this work (the deck, data, earlier versions, reference files) are either in the FOR CLAUDE folder or attached to this message. Check both. Tell me which files you found and will use. If something you need is in neither place, say exactly what is missing and ask me for it instead of working around it.',
   `3. VERY IMPORTANT: ask me questions before doing any of the work. If anything is unclear, or could even potentially be unclear or read in more than one way, ask. Use what you know about this kind of task and the context above: for example the exact wording or numbers wanted, the audience, the source data, the format, the deadline, or which file or slide is meant. ${many ? 'Group the questions by task number, keep' : 'Number the questions, keep'} them specific, and it is better to ask one question too many than to guess.`,
