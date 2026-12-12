@@ -611,7 +611,7 @@ async function renderAllTasks() {
 // with a big "Riunione" back button. On the open Fold (wide screen) the tiles stay on the left and the section shows on the right.
 const WIDE = matchMedia('(min-width: 860px)');
 WIDE.addEventListener?.('change', () => { if (S.view === 'meeting' && !S.rec) render(); });
-const SEC = { record: 'Registrazione', transcript: 'Testo', verbale: 'Verbale', summary: 'Riassunto', tasks: 'To-do', slides: 'Documenti', people: 'Persone' };
+const SEC = { record: 'Registrazione', transcript: 'Trascrizione', verbale: 'Verbale', summary: 'Riassunto', tasks: 'To-do', slides: 'Documenti', people: 'Persone' };
 const TI = {
   verbale: '<svg class="i" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg>',
   tasks: '<svg class="i" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg>',
@@ -634,26 +634,26 @@ function portalHtml(m, wide) {
     ['tasks', nAll ? nT : '–', nAll ? (nT === 1 ? 'da fare' : 'da fare') + (nAll - nT ? ` · ${nAll - nT} ${nAll - nT === 1 ? 'fatto' : 'fatti'}` : '') : done ? 'nessun to-do' : 'arrivano con Claude', !nAll && !done],
     ['summary', nS || '–', nS ? (nS === 1 ? 'punto' : 'punti') + (nI ? ` · ${nI} ${nI === 1 ? 'critico' : 'critici'}` : '') : later, !nS],
     ['transcript', !has ? '–' : nd || segs.length, !has ? (m.samples ? 'da trascrivere' : 'ancora vuoto') : nd ? `<span class="red">${nd === 1 ? 'parola in rosso' : 'parole in rosso'}</span>` : 'righe', !has],
-    ['record', dur ? (dur >= 60 ? Math.round(dur / 60) + '′' : Math.round(dur) + '″') : '–', m.textOnly ? 'solo testo, audio tolto' : dur ? (dur >= 60 ? 'minuti' : 'secondi') : 'nessun audio', !dur],
+    ['record', dur ? (dur >= 60 ? Math.round(dur / 60) + '′' : Math.round(dur) + '″') : '–', m.textOnly ? 'solo trascrizione, audio tolto' : dur ? (dur >= 60 ? 'minuti' : 'secondi') : 'nessun audio', !dur],
     ['slides', nDoc || '–', nDoc ? (nDoc === 1 ? 'pagina o foto' : 'pagine e foto') : 'tocca per aggiungere', !nDoc],
-    ['people', nP || '–', nP ? (nP === 1 ? 'persona' : 'persone') : 'dopo il testo', !nP],
+    ['people', nP || '–', nP ? (nP === 1 ? 'persona' : 'persone') : 'dopo la trascrizione', !nP],
   ];
   let next = '';
   if (S.job) next = jobHtml();
-  else if (!has && m.samples && !m.textOnly) next = `<button class="mnext rec" data-act="process"><b>${(m.transcribedSamples || 0) > 0 ? `Riprendi la trascrizione (${Math.round((m.transcribedSamples / m.samples) * 100)}%)` : 'Trascrivi ora'}</b><small>Il telefono scrive il testo della riunione</small></button>`;
-  else if (has && !done) next = `<button class="mnext ai" data-act="allsheet"><b>✦ Fai tutto con Claude</b><small>Testo, verbale, riassunto e to-do in un colpo</small></button>`;
+  else if (!has && m.samples && !m.textOnly) next = `<button class="mnext rec" data-act="process"><b>${(m.transcribedSamples || 0) > 0 ? `Riprendi la trascrizione (${Math.round((m.transcribedSamples / m.samples) * 100)}%)` : 'Trascrivi ora'}</b><small>Il telefono scrive la trascrizione della riunione</small></button>`;
+  else if (has && !done) next = `<button class="mnext ai" data-act="allsheet"><b>✦ Fai tutto con Claude</b><small>Trascrizione, verbale, riassunto e to-do in un colpo</small></button>`;
   else if (has && nd) next = `<button class="mnext soft" data-act="doubtgo"><b>${nd} ${nd === 1 ? 'parola da controllare' : 'parole da controllare'}</b><small>Tocca, riascolta e correggi</small></button>`;
   else if (done) next = `<p class="mok">✓ Claude ha sistemato tutto</p>`;
   return `${next}<div class="mgrid">
-    <button class="mtile span${sel('verbale')}${m.verbale ? '' : ' wait'}" data-act="tab" data-tab="verbale"><span class="ic">${TI.verbale}</span><span class="tx"><b>Verbale</b><small>${m.verbale ? 'Pronto da copiare' : has ? 'Arriva con Claude' : 'Prima serve il testo'}</small></span><span class="chev">${TI.chev}</span></button>
+    <button class="mtile span${sel('verbale')}${m.verbale ? '' : ' wait'}" data-act="tab" data-tab="verbale"><span class="ic">${TI.verbale}</span><span class="tx"><b>Verbale</b><small>${m.verbale ? 'Pronto da copiare' : has ? 'Arriva con Claude' : 'Prima serve la trascrizione'}</small></span><span class="chev">${TI.chev}</span></button>
     ${tiles.map(([k, big, small, w]) => `<button class="mtile${sel(k)}${w ? ' wait' : ''}" data-act="tab" data-tab="${k}"><span class="hd"><span class="ic">${TI[k]}</span><big>${big}</big></span><b>${SEC[k]}</b><small>${small}</small></button>`).join('')}
   </div>`;
 }
 function tabPeople() {
   const m = S.m, ids = spkIds(m), segs = m.segments || [];
-  if (!ids.length) return `<p class="dim center" style="margin-top:40px">Le persone compaiono quando c'è il testo della riunione.</p>`;
+  if (!ids.length) return `<p class="dim center" style="margin-top:40px">Le persone compaiono quando c'è la trascrizione della riunione.</p>`;
   const secs = {}; for (const s of segs) secs[s.spk] = (secs[s.spk] || 0) + Math.max(0, (s.end ?? s.start) - s.start);
-  return `<p class="small dim">Tocca Cambia per dare il nome giusto. Il nome cambia in tutto il testo.</p>
+  return `<p class="small dim">Tocca Cambia per dare il nome giusto. Il nome cambia in tutta la trascrizione.</p>
     ${ids.map((i) => `<div class="mperson">${avatar(m, i)}<span class="tx"><b>${esc(spkName(m, i))}</b><small>${secs[i] >= 60 ? Math.round(secs[i] / 60) + ' min di parlato' : segs.filter((s) => s.spk === i).length + ' frasi'}</small></span><button data-act="pplname" data-spk="${i}">Cambia</button></div>`).join('')}`;
 }
 function renderMeeting() {
@@ -794,20 +794,20 @@ function tabRecord() {
       <button class="ghost wide" data-act="audiofile">Usa invece un file audio esistente</button>
       <button class="ghost wide" data-act="sample">Prova con un esempio di 11 secondi</button>`;
   }
-  if (m.textOnly) return `<div class="card"><b>${m._audioMissing ? 'Audio sull\'altro dispositivo' : 'Solo testo'}</b><p class="dim small">${m._audioMissing ? `Questa riunione di ${fmtTime(m.duration)} è arrivata da OneDrive senza audio. Testo, persone, to-do e documenti ci sono tutti.` : `L'audio di questa riunione di ${fmtTime(m.duration)} è stato eliminato per risparmiare spazio. Testo, persone, to-do e documenti restano.`}</p>${snapsHtml(m)}
+  if (m.textOnly) return `<div class="card"><b>${m._audioMissing ? 'Audio sull\'altro dispositivo' : 'Solo trascrizione'}</b><p class="dim small">${m._audioMissing ? `Questa riunione di ${fmtTime(m.duration)} è arrivata da OneDrive senza audio. Trascrizione, persone, to-do e documenti ci sono tutti.` : `L'audio di questa riunione di ${fmtTime(m.duration)} è stato eliminato per risparmiare spazio. Trascrizione, persone, to-do e documenti restano.`}</p>${snapsHtml(m)}
       ${m._audioMissing ? `<button class="wide" data-act="syncaudio1">Scarica l'audio da OneDrive</button>` : ''}
-      <button class="primary wide" data-act="tab" data-tab="transcript">Apri il testo</button></div>
+      <button class="primary wide" data-act="tab" data-tab="transcript">Apri la trascrizione</button></div>
     <button class="wide" data-act="addphotos">Aggiungi foto o screenshot di documenti</button>
     ${!deck ? `<button class="wide" data-act="deck">Carica un documento (PDF / PPTX)</button>` : ''}`;
   const done = m.transcribedSamples >= m.samples;
   const started = (m.transcribedSamples || 0) > 0;
   return `<div class="card"><b>Registrazione salvata</b><p class="dim small">${fmtTime(m.duration)} di audio · ${(m.marks || []).filter((k) => k.img).length} foto di documenti${deck ? ` · documento di ${m.slides.length} pagine` : ''}</p>${snapsHtml(m)}</div>
     ${S.job ? jobHtml() : done
-      ? `<div class="card"><b>Testo pronto${m.transcriptSource === 'voicememos' ? ' (da Memo Vocali)' : m.transcriptSource === 'pasted' ? (m.approxTimes ? ' (incollato, orari approssimativi)' : ' (incollato)') : ''}</b><p class="dim small">${m.segments.length} righe · ${Object.keys(m.speakers || {}).length || 1} persone riconosciute${m.asrDevice ? ` · elaborato su ${m.asrDevice === 'webgpu' ? 'GPU' : (m.asrThreads || 1) + ' core'}` : ''}</p>
+      ? `<div class="card"><b>Trascrizione pronta${m.transcriptSource === 'voicememos' ? ' (da Memo Vocali)' : m.transcriptSource === 'pasted' ? (m.approxTimes ? ' (incollato, orari approssimativi)' : ' (incollato)') : ''}</b><p class="dim small">${m.segments.length} righe · ${Object.keys(m.speakers || {}).length || 1} persone riconosciute${m.asrDevice ? ` · elaborato su ${m.asrDevice === 'webgpu' ? 'GPU' : (m.asrThreads || 1) + ' core'}` : ''}</p>
           <button class="primary wide" data-act="tab" data-tab="tasks">Crea la lista dei to-do</button></div>`
       : `<button class="primary wide" data-act="process">${started ? `Riprendi la trascrizione (${Math.round((m.transcribedSamples / m.samples) * 100)}% fatto)` : 'Trascrivi ora'}</button>
          <p class="small dim center">Per riunioni lunghe, collega il caricatore.</p>
-         <button class="wide" data-act="pastetranscript">Incolla un testo che ho già</button>`}
+         <button class="wide" data-act="pastetranscript">Incolla una trascrizione che ho già</button>`}
     ${m.lastError ? `<div class="warn">L'ultimo tentativo non è riuscito: ${esc(m.lastError)}</div>` : ''}
     ${S.job ? '' : `<button class="wide" data-act="addmore">Aggiungi altra registrazione</button>`}
     <button class="wide" data-act="addphotos">Aggiungi foto o screenshot di documenti</button>
@@ -859,7 +859,7 @@ function openDoubt(id, k, play = true) {
 // One copy, one paste: Claude corrects the text, then writes verbale, summary, critical points and to-dos.
 const isFixed = (m) => (m.segments || []).some((s) => s.raw !== undefined) || !!(m.dropped || []).length;
 function allCard() {
-  return `<div class="allcard"><p>Claude <b>corregge il testo</b>, poi scrive <b>verbale</b>, <b>riassunto</b>, <b>punti critici</b> e <b>to-do</b>. Tutto in una volta.</p>
+  return `<div class="allcard"><p>Claude <b>corregge la trascrizione</b>, poi scrive <b>verbale</b>, <b>riassunto</b>, <b>punti critici</b> e <b>to-do</b>. Tutto in una volta.</p>
     <button class="primary wide" data-act="allsheet">✦ Fai tutto con Claude</button></div>`;
 }
 // Transcript text with Claude's doubtful words in red; tapping one opens the fix sheet.
@@ -901,7 +901,7 @@ function tabTranscript() {
   }).join('');
   const fixed = segs.some((s) => s.raw !== undefined) || !!(m.dropped || []).length;
   const nd = doubtCount(m);
-  const fixBar = S.job ? '' : `${nd ? `<button class="doubtbar" data-act="doubtnext"><b>${nd}</b> ${nd === 1 ? 'punto da controllare' : 'punti da controllare'}<span>Tocca le parole in rosso, riascolta e correggi</span></button>` : ''}<div class="fixbar"><button class="atc ink" data-act="allsheet">✦ ${fixed ? 'Aggiorna verbale, riassunto e to-do' : m.verbale || (m.summary || []).length ? 'Rifai tutto con Claude' : 'Fai tutto con Claude'}</button>${fixed ? `<button class="atc" data-act="fixundo">Torna al testo originale</button>` : ''}</div>`;
+  const fixBar = S.job ? '' : `${nd ? `<button class="doubtbar" data-act="doubtnext"><b>${nd}</b> ${nd === 1 ? 'punto da controllare' : 'punti da controllare'}<span>Tocca le parole in rosso, riascolta e correggi</span></button>` : ''}<div class="fixbar"><button class="atc ink" data-act="allsheet">✦ ${fixed ? 'Aggiorna verbale, riassunto e to-do' : m.verbale || (m.summary || []).length ? 'Rifai tutto con Claude' : 'Fai tutto con Claude'}</button>${fixed ? `<button class="atc" data-act="fixundo">Torna alla trascrizione originale</button>` : ''}</div>`;
   return sw + `${S.job ? jobHtml() : ''}${fixBar}<p class="small dim">Tocca una frase per riascoltarla. Tocca un nome per cambiarlo.</p>` + out;
 }
 
@@ -933,14 +933,14 @@ function tabSlides() {
 }
 
 function tabVerbale(m) {
-  if (!m.verbale && !(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Prima serve il testo della riunione.</p>`;
+  if (!m.verbale && !(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Prima serve la trascrizione della riunione.</p>`;
   if (m.verbale) return `<div class="sumcard verb"><div class="lab">Verbale</div>${m.verbale.split(/\n+/).filter((x) => x.trim()).map((x) => `<p>${markQ(x.trim())}</p>`).join('')}</div>
     <button class="primary wide" data-act="copyverbale">Copia il verbale</button>`;
   return allCard();
 }
 function tabSummary() {
   const m = S.m, sm = m.summary || [];
-  if (!(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Prima serve il testo della riunione.</p>`;
+  if (!(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Prima serve la trascrizione della riunione.</p>`;
   if (!sm.length) return allCard();
   const is = m.issues || [];
   return `<div class="sumcard"><div class="lab">Riassunto</div>${sm.map((x) => `<p>${markQ(x)}</p>`).join('')}</div>
@@ -950,7 +950,7 @@ function tabSummary() {
 }
 function tabTasks() {
   const m = S.m;
-  if (!(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Prima serve il testo della riunione.</p>`;
+  if (!(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Prima serve la trascrizione della riunione.</p>`;
   const has = (m.tasks || []).length > 0 || (m.summary || []).length > 0;
   const stepsHtml = allCard();
   if (!has) return stepsHtml;
@@ -1263,7 +1263,7 @@ const actions = {
   doubtgo() { S.tab = 'transcript'; render(); window.scrollTo(0, 0); actions.doubtnext?.(); },
   pplname(el) {
     const m = S.m, i = +el.dataset.spk;
-    sheet(`<h2>Come si chiama?</h2><p class="small dim">Ora: ${esc(spkName(m, i))}. Il nome cambia in tutto il testo di questa riunione.</p>
+    sheet(`<h2>Come si chiama?</h2><p class="small dim">Ora: ${esc(spkName(m, i))}. Il nome cambia in tutta la trascrizione di questa riunione.</p>
       <div class="row"><input type="text" id="spkname" list="attlist" value="${esc(m.speakers?.[i] && !/^Persona \d+$/.test(m.speakers[i]) ? m.speakers[i] : '')}" placeholder="Nome e cognome" autocomplete="off"><datalist id="attlist">${(m.attendees || []).map((a) => `<option value="${esc(a.name)}">`).join('')}</datalist></div>
       <button class="primary wide" data-act="spkrename" data-spk="${i}">Salva</button>`);
     setTimeout(() => $('#spkname')?.focus(), 200);
@@ -1297,9 +1297,9 @@ const actions = {
       <div class="mgroup">${models.length ? models.map((x, i) => `<div class="mrow"><span class="mic2" style="background:${COL[i % COL.length]}">${MI.wave}</span><span class="mtx"><b>${esc(label(x.id).replace('Modello vocale: ', 'Voce · '))}</b><small>${mb(x.bytes)}${inUse.has(x.id) ? ' · in uso' : ''}</small></span><button class="stdel" data-act="modeldel" data-id="${esc(x.id)}" aria-label="Elimina">${MI.bin}</button></div>`).join('') : '<div class="mrow"><span class="mtx"><small>Nessuno scaricato.</small></span></div>'}</div>
       ${unused.length ? `<button class="vme" data-act="modeldel" data-id="${esc(unused.map((x) => x.id).join(','))}">Elimina i ${unused.length} che non uso (${mb(unused.reduce((n, x) => n + x.bytes, 0))})</button>` : ''}
       <div class="mgtitle">RIUNIONI · ${mb(meetTot)}</div>
-      <div class="mgroup">${rows.length ? rows.slice(0, 30).map((x) => { const au = !x.m.textOnly && (ms.sizes[x.m.id]?.audio || 0) > 0; return `<div class="mrow" role="button" data-act="open" data-id="${x.m.id}"><span class="mic2 disk" style="background:#F7B32B">${MI.doc}</span><span class="mtx"><b>${esc(x.m.title)}</b><small>${x.m.textOnly ? 'Solo testo' : au ? 'Con audio' : 'Senza audio'}</small></span><span class="mval">${mb(x.n)}</span>${au ? `<button class="stslim" data-act="slimask" data-id="${x.m.id}" aria-label="Elimina l'audio">${MI.mute}Audio</button>` : '<span class="mchev">›</span>'}</div>`; }).join('') : '<div class="mrow"><span class="mtx"><small>Ancora nessuna riunione.</small></span></div>'}</div>
+      <div class="mgroup">${rows.length ? rows.slice(0, 30).map((x) => { const au = !x.m.textOnly && (ms.sizes[x.m.id]?.audio || 0) > 0; return `<div class="mrow" role="button" data-act="open" data-id="${x.m.id}"><span class="mic2 disk" style="background:#F7B32B">${MI.doc}</span><span class="mtx"><b>${esc(x.m.title)}</b><small>${x.m.textOnly ? 'Solo trascrizione' : au ? 'Con audio' : 'Senza audio'}</small></span><span class="mval">${mb(x.n)}</span>${au ? `<button class="stslim" data-act="slimask" data-id="${x.m.id}" aria-label="Elimina l'audio">${MI.mute}Audio</button>` : '<span class="mchev">›</span>'}</div>`; }).join('') : '<div class="mrow"><span class="mtx"><small>Ancora nessuna riunione.</small></span></div>'}</div>
       ${ms.orphans.bytes > 1e5 ? `<button class="vme" data-act="orphandel">Libera ${mb(ms.orphans.bytes)} rimasti da importazioni eliminate o interrotte</button>` : ''}
-      <p class="small dim mnote">Elimina audio cancella solo la registrazione. Testo e to-do restano.</p></div>`);
+      <p class="small dim mnote">Elimina audio cancella solo la registrazione. Trascrizione e to-do restano.</p></div>`);
   },
   async modeldel(el) { await deleteModels(el.dataset.id.split(',')); resetWorker('stopped'); toast('Eliminato'); actions.storage(); },
   async orphandel() { await deleteOrphans(S.orphans || []); toast('Liberato'); actions.storage(); },
@@ -1307,7 +1307,7 @@ const actions = {
   async slimask(el) {
     const m = await db.getMeeting(el.dataset.id); if (!m) return;
     sheet(`<h2>Eliminare l'audio di "${esc(m.title)}"?</h2>
-      <p class="small"><b>Resta:</b> il testo, chi ha detto cosa, la lista dei to-do, i documenti e le foto.</p>
+      <p class="small"><b>Resta:</b> la trascrizione, chi ha detto cosa, la lista dei to-do, i documenti e le foto.</p>
       <p class="small"><b>Sparisce per sempre:</b> la registrazione. Niente più ascolto, niente tocco su una riga o un to-do per sentirla, niente nuova trascrizione o riconoscimento delle persone, e niente voci salvate o verificate da questa riunione.</p>
       <button class="wide danger" data-act="slimdo" data-id="${m.id}">Elimina l'audio</button>
       <button class="wide" data-act="storage">Annulla</button>`);
@@ -1319,12 +1319,12 @@ const actions = {
     await db.removeAudio(id);
     m.textOnly = true; delete m.origAudio; delete m.origBytes; await db.putMeeting(m);
     if (S.m && S.m.id === id) Object.assign(S.m, { textOnly: true }), delete S.m.origAudio, delete S.m.origBytes;
-    toast('Audio eliminato, testo conservato'); render(); actions.storage();
+    toast('Audio eliminato, trascrizione conservata'); render(); actions.storage();
   },
   slim() {
-    sheet(`<h2>Eliminare l'audio e tenere il testo?</h2>
-      <p class="small"><b>Resta:</b> il testo, chi ha detto cosa, la lista dei to-do, i documenti e le foto, e a quale documento si riferisce ogni riga.</p>
-      <p class="small"><b>Sparisce per sempre:</b> la registrazione. Non potrai più ascoltarla, toccare una riga o un to-do per sentire quel momento, trascriverla di nuovo, rifare il riconoscimento delle persone o salvare una voce da questa riunione. Controlla prima il testo e i nomi, perché dopo non potrai riascoltare per correggerli.</p>
+    sheet(`<h2>Eliminare l'audio e tenere la trascrizione?</h2>
+      <p class="small"><b>Resta:</b> la trascrizione, chi ha detto cosa, la lista dei to-do, i documenti e le foto, e a quale documento si riferisce ogni riga.</p>
+      <p class="small"><b>Sparisce per sempre:</b> la registrazione. Non potrai più ascoltarla, toccare una riga o un to-do per sentire quel momento, trascriverla di nuovo, rifare il riconoscimento delle persone o salvare una voce da questa riunione. Controlla prima la trascrizione e i nomi, perché dopo non potrai riascoltare per correggerli.</p>
       <p class="small dim">Le voci già salvate restano. Ma la verifica delle voci usa clip di riunioni che hanno ancora l'audio: se vuoi, verifica prima le voci di questa riunione.</p>
       <p class="small dim">${ANDROID ? 'Se la registrazione viene dall\'app registratore, l\'originale resta lì finché non lo elimini.' : 'Se la registrazione viene da Memo Vocali, l\'originale resta in Memo Vocali o in File finché non lo elimini.'}</p>
       <button class="wide danger" data-act="slim2">Elimina l'audio</button>
@@ -1358,7 +1358,7 @@ const actions = {
   async slim2() {
     const m = S.m; if (S.job && S.job.id === m.id) return toast('Aspetta che finisca l\'elaborazione');
     unloadAudio(); await db.removeAudio(m.id);
-    m.textOnly = true; delete m.origAudio; delete m.origBytes; await save(); closeSheet(); render(); toast('Audio eliminato, testo conservato');
+    m.textOnly = true; delete m.origAudio; delete m.origBytes; await save(); closeSheet(); render(); toast('Audio eliminato, trascrizione conservata');
   },
   async voicecheck(el) {
     const v = (await db.listVoices()).find((x) => x.id === el.dataset.id); if (!v) return;
@@ -1383,7 +1383,7 @@ const actions = {
     const aBytes = list.reduce((n, m) => n + (m.textOnly ? 0 : (m.samples || 0) * 2 + (m.origBytes || 0)), 0);
     const sz = aBytes >= 1e9 ? (aBytes / 1e9).toFixed(1) + ' GB' : Math.round(aBytes / 1e6) + ' MB';
     sheet(`<div class="menubody"><div class="syhero"><span class="syc">${MI.box}</span></div><div class="sytitle"><b>Backup e ripristino</b><p>Un solo file con ${list.length === 1 ? 'la tua riunione' : `le tue ${list.length} riunioni`}, to-do, documenti, foto e voci salvate. Salvalo su Drive o nei file del telefono. I modelli restano fuori, si riscaricano.</p></div>
-      <div class="mgroup">${pAct('backup2', 'box', 'Backup senza audio', 'Piccolo e veloce. Le riunioni ripristinate sono solo testo')}
+      <div class="mgroup">${pAct('backup2', 'box', 'Backup senza audio', 'Piccolo e veloce. Le riunioni ripristinate hanno solo la trascrizione')}
       ${aBytes > 1e5 ? pAct('backup2', 'wave', `Backup con audio`, `Circa ${sz}. Tieni l'app aperta mentre lavora`, '', 'data-audio="1"') : ''}
       ${pAct('restore', 'redo', 'Ripristina da un file di backup')}</div>
       <button class="sylink" data-act="closesheet">Chiudi</button></div>`);
@@ -1439,9 +1439,9 @@ const actions = {
       ${can ? `<div class="phl">NUMERO DI PERSONE SBAGLIATO?</div><div class="pchips">${[0, 1, 2, 3, 4, 5, 6].map((n) => `<button class="${cur === n ? 'on' : ''}" data-act="spkcount" data-n="${n}">${n || 'Auto'}</button>`).join('')}</div>` : ''}</div>
       <div class="plist">
       ${can ? pAct('retranscribe', 'redo', 'Trascrivi di nuovo', 'Usa le impostazioni attuali') : ''}
-      ${has ? pAct('copytranscript', 'copy', 'Copia il testo', 'Incollalo in Claude o nelle tue note') : ''}
+      ${has ? pAct('copytranscript', 'copy', 'Copia la trascrizione', 'Incollalo in Claude o nelle tue note') : ''}
       ${m.samples && !m.textOnly ? pAct('hear', 'ear', 'Controlla l\'audio', 'Ascolta 20 s come li sente l\'app') : ''}
-      ${has && m.samples && !m.textOnly ? pAct('slim', 'mute', 'Elimina l\'audio, tieni il testo', 'Libera spazio. Non si potrà più ascoltare') : ''}
+      ${has && m.samples && !m.textOnly ? pAct('slim', 'mute', 'Elimina l\'audio, tieni la trascrizione', 'Libera spazio. Non si potrà più ascoltare') : ''}
       ${pAct('delete', 'bin', 'Elimina la riunione', '', 'danger')}</div></div>`);
   },
   // Diagnostic: plays the audio the transcription actually receives, from the current player position.
@@ -1460,7 +1460,7 @@ const actions = {
     await a.play();
   },
   spkcount(el) { redoSpeakers(+el.dataset.n); },
-  async retranscribe() { if (!confirm('Scartare il testo attuale e trascrivere di nuovo?')) return; closeSheet(); const m = S.m; m.segments = []; m.transcribedSamples = 0; m.speakers = {}; delete m.transcriptSource; delete m.approxTimes; await save(); S.tab = 'record'; processMeeting(); },
+  async retranscribe() { if (!confirm('Scartare la trascrizione attuale e trascrivere di nuovo?')) return; closeSheet(); const m = S.m; m.segments = []; m.transcribedSamples = 0; m.speakers = {}; delete m.transcriptSource; delete m.approxTimes; await save(); S.tab = 'record'; processMeeting(); },
   async copytranscript() { await copy((S.m.segments || []).map((s) => `[${fmtTime(s.start)}] ${spkName(S.m, s.spk)}: ${plain(s.text)}`).join('\n')); closeSheet(); },
   async delete() { if (!confirm('Eliminare questa riunione, la registrazione e i to-do?')) return; if (S.job && S.job.id === S.m.id) S.job.stop = true; closeSheet(); unloadAudio(); await db.deleteMeeting(S.m.id); S.m = null; S.view = 'home'; render(); },
 
@@ -1520,19 +1520,19 @@ const actions = {
   allsheet(el) {
     const full = el?.dataset?.full === '1';
     if (isFixed(S.m) && !full) {
-      sheet(`<h2>Aggiorna con Claude</h2><p class="small dim">Il testo è già corretto e resta com'è. Claude riscrive solo verbale, riassunto, punti critici e to-do.</p>
+      sheet(`<h2>Aggiorna con Claude</h2><p class="small dim">La trascrizione è già corretta e resta com'è. Claude riscrive solo verbale, riassunto, punti critici e to-do.</p>
       <div class="steps3"><div class="step"><span class="num">1</span><div class="grow"><b>Copia la riunione</b><button class="primary wide" data-act="updcopy">Copia</button></div></div>
       <div class="step"><span class="num">2</span><div class="grow"><b>Incollala in Claude e invia</b><a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="wide">Apri Claude</button></a></div></div>
       <div class="step"><span class="num">3</span><div class="grow"><b>Copia tutta la risposta e incollala qui</b><textarea id="allreply" placeholder="Risposta di Claude"></textarea>
         <div class="row"><button data-act="allpaste">Incolla</button><button class="primary grow" data-act="allsave">Fatto</button></div></div></div></div>
-      <button class="ghost wide" data-act="allsheet" data-full="1">Voglio correggere di nuovo anche il testo</button>`);
+      <button class="ghost wide" data-act="allsheet" data-full="1">Voglio correggere di nuovo anche la trascrizione</button>`);
       return;
     }
     const parts = fixParts(S.m), n = parts.length;
     const done = (p) => p.every((x) => x.raw !== undefined);
     const copyBtns = n === 1 ? `<button class="primary wide" data-act="allcopy" data-p="0">Copia</button>`
       : `<p class="small dim">Riunione lunga: ${n} parti, una alla volta, in ordine. L'ultima scrive anche verbale, riassunto e to-do.</p>` + parts.map((p, i) => `<button class="${done(p) && i < n - 1 ? '' : 'primary '}wide" data-act="allcopy" data-p="${i}">${done(p) && i < n - 1 ? '✓ ' : ''}Copia parte ${i + 1}</button>`).join('');
-    sheet(`<h2>Fai tutto con Claude</h2><p class="small dim">Una sola risposta riempie tutto: testo corretto, chi parla, verbale, riassunto, punti critici e to-do.</p>
+    sheet(`<h2>Fai tutto con Claude</h2><p class="small dim">Una sola risposta riempie tutto: trascrizione corretta, chi parla, verbale, riassunto, punti critici e to-do.</p>
       <div class="steps3"><div class="step"><span class="num">1</span><div class="grow"><b>Copia la riunione</b>${copyBtns}</div></div>
       <div class="step"><span class="num">2</span><div class="grow"><b>Incollala in Claude e invia</b><small class="dim">Può metterci qualche minuto.</small><a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="wide">Apri Claude</button></a></div></div>
       <div class="step"><span class="num">3</span><div class="grow"><b>Copia tutta la risposta e incollala qui</b><textarea id="allreply" placeholder="Risposta di Claude"></textarea>
@@ -1618,7 +1618,7 @@ const actions = {
       <p class="small dim">Hai corretto ${n === 1 ? 'una parola' : n + ' parole'}. Vuoi aggiornare verbale, riassunto e to-do con Claude?</p>
       <button class="primary wide" data-act="updnow">Sì, copia per Claude</button>
       <button class="wide" data-act="updno">No, non serve</button>`), 350); }
-    toast(where.size ? `${keep ? 'Confermato' : 'Corretto'} anche in: ${[...where].join(', ')}` : changed && (m.verbale || (m.summary || []).length) ? 'Corretto nel testo. Se cambia il senso, rifai verbale o riassunto' : keep ? 'Confermato' : 'Corretto', 4000);
+    toast(where.size ? `${keep ? 'Confermato' : 'Corretto'} anche in: ${[...where].join(', ')}` : changed && (m.verbale || (m.summary || []).length) ? 'Corretto nella trascrizione. Se cambia il senso, rifai verbale o riassunto' : keep ? 'Confermato' : 'Corretto', 4000);
   },
   doubtnext() {
     const s = (S.m.segments || []).find((x) => /\{\?[\s\S]*?\?\}/.test(x.text)); if (!s) return;
@@ -1626,7 +1626,7 @@ const actions = {
     if (el) { el.scrollIntoView({ block: 'center' }); actions.doubt(el); }
   },
   async fixundo() {
-    if (!confirm('Tornare al testo originale, senza le correzioni di Claude?')) return;
+    if (!confirm('Tornare alla trascrizione originale, senza le correzioni di Claude?')) return;
     const m = S.m;
     if (m.dropped) { m.segments = [...m.segments, ...m.dropped].sort((a, b) => a.start - b.start); delete m.dropped; }
     for (const s of m.segments || []) { delete s.drop; if (s.raw !== undefined) { s.text = s.raw; delete s.raw; if (s.rawSpk !== undefined) { s.spk = s.rawSpk; delete s.rawSpk; } } }
@@ -1638,16 +1638,16 @@ const actions = {
   async kind(el) { const k = el.dataset.k; S.m.kind = S.m.kind === k ? null : k; await save(); render(); },
   async install() { const p = installPrompt; if (!p) return; installPrompt = null; p.prompt(); try { await p.userChoice; } catch {} render(); },
   pastetranscript() {
-    sheet(`<h2>Incolla il testo</h2><p class="small dim">${ANDROID ? 'Per esempio dal Registratore Samsung: apri la registrazione, mostra la trascrizione e condividila con Notaio (o copiala e incollala qui). Chi parla viene tenuto.' : 'Per esempio da Memo Vocali: apri la registrazione, tocca •••, Mostra trascrizione, poi Copia trascrizione.'} Se nel testo non ci sono orari, ogni riga riceve un orario approssimativo.</p>
-      <textarea id="pasted" placeholder="Incolla il testo della trascrizione"></textarea>
-      <div class="row"><button data-act="pastetranscript1">Incolla</button><button class="primary grow" data-act="pastetranscript2">Usa questo testo</button></div>`);
+    sheet(`<h2>Incolla la trascrizione</h2><p class="small dim">${ANDROID ? 'Per esempio dal Registratore Samsung: apri la registrazione, mostra la trascrizione e condividila con Notaio (o copiala e incollala qui). Chi parla viene tenuto.' : 'Per esempio da Memo Vocali: apri la registrazione, tocca •••, Mostra trascrizione, poi Copia trascrizione.'} Se nella trascrizione non ci sono orari, ogni riga riceve un orario approssimativo.</p>
+      <textarea id="pasted" placeholder="Incolla qui la trascrizione"></textarea>
+      <div class="row"><button data-act="pastetranscript1">Incolla</button><button class="primary grow" data-act="pastetranscript2">Usa questa trascrizione</button></div>`);
   },
   async pastetranscript1() { try { $('#pasted').value = await navigator.clipboard.readText(); } catch { toast('Tieni premuto nel riquadro e scegli Incolla'); } },
   async pastetranscript2() {
-    const txt = $('#pasted').value.trim(); if (txt.length < 20) return toast('Prima incolla il testo');
-    const m = S.m; closeSheet(); toast('Colloco il testo sulla registrazione…', 60000);
+    const txt = $('#pasted').value.trim(); if (txt.length < 20) return toast('Prima incolla la trascrizione');
+    const m = S.m; closeSheet(); toast('Colloco la trascrizione sulla registrazione…', 60000);
     const r = await alignPastedText(m, txt);
-    if (!r.segments.length) return toast('Non riesco a leggere questo testo', 4000);
+    if (!r.segments.length) return toast('Non riesco a leggere questa trascrizione', 4000);
     if (S.job && S.job.id === m.id) { S.job.stop = true; resetWorker('stopped'); }
     m.segments = r.segments; m.transcribedSamples = m.samples; m.transcriptSource = r.labeled ? 'recorder' : 'pasted'; m.approxTimes = r.approx; m.speakers = { ...(r.names || {}) }; m.lastError = null;
     if (r.labeled) for (const x of r.segments) if (!m.speakers[x.spk]) m.speakers[x.spk] = 'Persona ' + (x.spk + 1);
@@ -2026,7 +2026,7 @@ async function restoreAsk(f) {
   try {
     const man = await inspectBackup(f); S.restoreFile = f;
     sheet(`<h2>Ripristinare questo backup?</h2>
-      <p class="small">Creato il ${new Date(man.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}: ${man.meetings} ${man.meetings === 1 ? 'riunione' : 'riunioni'}, ${man.voices} ${man.voices === 1 ? 'voce salvata' : 'voci salvate'}, ${man.audio ? 'con audio' : 'senza audio (le riunioni tornano come solo testo)'}.</p>
+      <p class="small">Creato il ${new Date(man.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}: ${man.meetings} ${man.meetings === 1 ? 'riunione' : 'riunioni'}, ${man.voices} ${man.voices === 1 ? 'voce salvata' : 'voci salvate'}, ${man.audio ? 'con audio' : 'senza audio (le riunioni tornano con la sola trascrizione)'}.</p>
       <p class="small dim">Non viene eliminato nulla da questo telefono. Le riunioni del backup si aggiungono a quelle che hai.</p>
       <button class="primary wide" data-act="restore2">Ripristina, tenendo la mia versione delle riunioni che ho già</button>
       <button class="wide" data-act="restore2" data-replace="1">Ripristina, e sostituiscile con la versione del backup</button>
@@ -2094,9 +2094,9 @@ async function importInto(m, f) {
       processMeeting();
     } else {
       wake.off(); toast('Audio importato', 1500);
-      sheet(`<h2>Audio importato</h2><p class="small dim">Come vuoi ottenere il testo?</p>
+      sheet(`<h2>Audio importato</h2><p class="small dim">Come vuoi ottenere la trascrizione?</p>
         <button class="primary wide" data-act="process">Trascrivi su questo telefono</button>
-        <button class="wide" data-act="pastetranscript">Incolla un testo che ho già</button>
+        <button class="wide" data-act="pastetranscript">Incolla una trascrizione che ho già</button>
         <p class="small dim">${ANDROID ? 'Suggerimento: se l\'app registratore ha già fatto la trascrizione, copiala e scegli Incolla: è più veloce.' : 'Suggerimento: le registrazioni di Memo Vocali con trascrizione vengono riconosciute da sole.'}</p>`);
     }
   }
