@@ -1543,6 +1543,8 @@ const actions = {
     linkSlides(S.m);
     await copy(p === n - 1 ? buildAllPrompt(S.m, p, n) : buildFixPrompt(S.m, p, n));
   },
+  async updnow() { await actions.updcopy(); actions.allsheet(); },
+  async updno() { delete S.m.fixedSinceUpdate; await save(); closeSheet(); toast('Va bene, nulla da aggiornare'); },
   async updcopy() { linkSlides(S.m); await copy(buildUpdatePrompt(S.m)); },
   async allpaste() { try { $('#allreply').value = await navigator.clipboard.readText(); } catch { toast('Tieni premuto nel riquadro e scegli Incolla'); } },
   async allsave() {
@@ -1552,6 +1554,7 @@ const actions = {
     let fx = null;
     if (sec.testo) { fx = applyFix(m, parseFixReply(sec.testo)); if (fx.n) got.push(fx.n + ' frasi corrette'); }
     if (sec.verbale && sec.verbale.length > 20) { m.verbale = sec.verbale; got.push('verbale'); }
+    if (sec.dati || sec.verbale) delete m.fixedSinceUpdate;
     if (sec.dati) {
       const d = sec.dati, prev = m.tasks || [];
       m.tasks = [];
@@ -1607,8 +1610,14 @@ const actions = {
     await save(); closeSheet(); render();
     // straight on to the next doubtful word, if any
     const L = doubtList(m), pos = doubtList(m).findIndex((d) => d.id > at.id || (d.id === at.id && d.k >= at.k));
-    if (L.length) setTimeout(() => openDoubt(L[pos < 0 ? 0 : pos].id, L[pos < 0 ? 0 : pos].k), 350);
     const changed = !keep && nw !== old;
+    if (changed) m.fixedSinceUpdate = (m.fixedSinceUpdate || 0) + 1;
+    if (L.length) setTimeout(() => openDoubt(L[pos < 0 ? 0 : pos].id, L[pos < 0 ? 0 : pos].k), 350);
+    // last one checked: offer to bring verbale, summary and to-dos up to date
+    else if (m.fixedSinceUpdate) { const n = m.fixedSinceUpdate; await save(); return setTimeout(() => sheet(`<h2>Tutto controllato</h2>
+      <p class="small dim">Hai corretto ${n === 1 ? 'una parola' : n + ' parole'}. Vuoi aggiornare verbale, riassunto e to-do con Claude?</p>
+      <button class="primary wide" data-act="updnow">Sì, copia per Claude</button>
+      <button class="wide" data-act="updno">No, non serve</button>`), 350); }
     toast(where.size ? `${keep ? 'Confermato' : 'Corretto'} anche in: ${[...where].join(', ')}` : changed && (m.verbale || (m.summary || []).length) ? 'Corretto nel testo. Se cambia il senso, rifai verbale o riassunto' : keep ? 'Confermato' : 'Corretto', 4000);
   },
   doubtnext() {
