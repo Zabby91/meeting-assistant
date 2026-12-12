@@ -20,11 +20,11 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const app = $('#app');
 
 const MODELS = [
-  ['onnx-community/whisper-tiny', 'Fast (tiny, ~65 MB)'],
-  ['onnx-community/whisper-base', 'Balanced (base, ~130 MB)'],
-  ['onnx-community/whisper-small', 'Accurate (small, ~250 MB, slow)'],
+  ['onnx-community/whisper-tiny', 'Veloce (tiny, ~65 MB)'],
+  ['onnx-community/whisper-base', 'Equilibrato (base, ~130 MB)'],
+  ['onnx-community/whisper-small', 'Preciso (small, ~250 MB, lento)'],
 ];
-const LANGS = [['auto', 'Auto-detect'], ['english', 'English'], ['italian', 'Italiano'], ['french', 'Français'], ['german', 'Deutsch'], ['spanish', 'Español']];
+const LANGS = [['auto', 'Rileva da solo'], ['english', 'English'], ['italian', 'Italiano'], ['french', 'Français'], ['german', 'Deutsch'], ['spanish', 'Español']];
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const ANDROID = /Android/i.test(navigator.userAgent);
 // Android Chrome offers its own install prompt: keep it for the Install button on Home.
@@ -41,13 +41,13 @@ try {
   if (c) {
     localStorage.removeItem('crumb');
     let fix = '';
-    if (c.voice) { settings.voices = false; fix = 'I turned off saved-voice recognition, which needs more memory than this phone gave it. The transcript itself is not affected.'; }
-    else if (c.gpu) { settings.gpu = false; fix = 'I switched Processor to Compatibility.'; }
-    else if (c.threads > 1) { settings.coi = false; fix = 'I switched Speed to Single-core.'; }
-    else if (settings.model !== MODELS[0][0]) { settings.model = MODELS[0][0]; fix = 'I switched to the Fast model, which needs less memory.'; }
-    else fix = 'It is already on the lightest setup, so please report this.';
+    if (c.voice) { settings.voices = false; fix = 'Ho disattivato il riconoscimento delle voci salvate, che richiede più memoria di quella concessa dal telefono. La trascrizione non cambia.'; }
+    else if (c.gpu) { settings.gpu = false; fix = 'Ho impostato il Processore su Compatibilità.'; }
+    else if (c.threads > 1) { settings.coi = false; fix = 'Ho impostato la Velocità su Un solo core.'; }
+    else if (settings.model !== MODELS[0][0]) { settings.model = MODELS[0][0]; fix = 'Sono passato al modello Veloce, che usa meno memoria.'; }
+    else fix = 'È già impostata la configurazione più leggera: segnala il problema.';
     saveSettings();
-    crashNote = `Last time the app was stopped by the phone while ${c.stage} (${c.model.split('/')[1] || c.model}). ${fix}${c.voice ? '' : ' Open the meeting and tap Transcribe to continue.'}`;
+    crashNote = `L'ultima volta il telefono ha chiuso l'app durante: ${c.stage} (${c.model.split('/')[1] || c.model}). ${fix}${c.voice ? '' : ' Apri la riunione e tocca Trascrivi per continuare.'}`;
   }
 } catch {}
 
@@ -88,7 +88,7 @@ async function blobUrl(key) {
   const u = URL.createObjectURL(b); urls.set(key, u); return u;
 }
 function hydrate(root = app) { root.querySelectorAll('img[data-blob]').forEach(async (img) => { const u = await blobUrl(img.dataset.blob); if (u) img.src = u; img.removeAttribute('data-blob'); }); }
-const spkName = (m, i) => (m.speakers && m.speakers[i]) || 'Speaker ' + (i + 1);
+const spkName = (m, i) => (m.speakers && m.speakers[i]) || 'Persona ' + (i + 1);
 const save = () => db.putMeeting(S.m);
 
 function pcmWavUrl(pcm) {
@@ -108,14 +108,14 @@ async function vcShow() {
   if (S.vc !== c) return;
   if (c.url) URL.revokeObjectURL(c.url); c.url = url; vcAudio.src = url;
   const nm = esc(c.v.name);
-  sheet(`<h2>Is this ${nm}?</h2>
-    <p class="small dim">Clip ${c.i + 1} of ${c.items.length} · ${esc(clip.title)} at ${fmtTime(clip.t)}${clip.near ? ' · the app was not sure about this one' : ''}</p>
-    <button class="wide" data-act="vcplay">▶ Play the clip</button>
+  sheet(`<h2>È ${nm}?</h2>
+    <p class="small dim">Clip ${c.i + 1} di ${c.items.length} · ${esc(clip.title)} a ${fmtTime(clip.t)}${clip.near ? ' · l\'app non era sicura di questa' : ''}</p>
+    <button class="wide" data-act="vcplay">▶ Ascolta la clip</button>
     <div class="card small" style="font-weight:400">“${esc(clip.text)}”</div>
-    <button class="primary wide" data-act="vcans" data-a="1">Yes, that's ${nm}</button>
-    <button class="wide" data-act="vcans" data-a="0">No, that's not ${nm}</button>
-    <button class="ghost wide" data-act="vcans" data-a="">Not sure, skip</button>
-    <button class="ghost wide" data-act="vcdone">Finish now</button>`);
+    <button class="primary wide" data-act="vcans" data-a="1">Sì, è ${nm}</button>
+    <button class="wide" data-act="vcans" data-a="0">No, non è ${nm}</button>
+    <button class="ghost wide" data-act="vcans" data-a="">Non so, salta</button>
+    <button class="ghost wide" data-act="vcdone">Finisci ora</button>`);
   vcAudio.play().catch(() => {}); // starts by itself once a first tap has unlocked audio
 }
 async function vcFinish() {
@@ -123,16 +123,16 @@ async function vcFinish() {
   vcAudio.pause(); if (c.url) URL.revokeObjectURL(c.url);
   const n = c.ans.filter((a) => a.yes !== null).length;
   if (!n) { closeSheet(); return; }
-  sheet(`<h2>Saving your answers</h2><p class="small dim" id="vcprog">Learning from ${n} clip${n > 1 ? 's' : ''}. The first time, this downloads the voice model.</p>`);
+  sheet(`<h2>Salvo le risposte</h2><p class="small dim" id="vcprog">Imparo da ${n} clip. La prima volta scarica il modello delle voci.</p>`);
   try {
     wake.on();
-    const r = await applyReview(c.v.id, c.ans, (st) => { const el = $('#vcprog'); if (el) el.textContent = st.phase === 'voicemodel' ? `Downloading the voice model: ${Math.round(st.pct * 100)}%` : `Listening to the clips: ${Math.round(st.pct * 100)}%`; });
+    const r = await applyReview(c.v.id, c.ans, (st) => { const el = $('#vcprog'); if (el) el.textContent = st.phase === 'voicemodel' ? `Scarico il modello delle voci: ${Math.round(st.pct * 100)}%` : `Ascolto le clip: ${Math.round(st.pct * 100)}%`; });
     resetWorker();
     S.menuTab = 'voices'; closeSheet(); render();
-    sheet(`<h2>${esc(c.v.name)}'s voice updated</h2><p class="small">${r.yes} clip${r.yes === 1 ? '' : 's'} added to ${esc(c.v.name)}'s voice. ${r.no} marked as not ${esc(c.v.name)}.</p>
-      <p class="small dim">Nothing was removed from your meetings. A "no" only teaches the app what ${esc(c.v.name)} does not sound like. To apply the sharper voice to an old meeting, open it and choose a speaker count in the menu.</p>
+    sheet(`<h2>Voce di ${esc(c.v.name)} aggiornata</h2><p class="small">${r.yes} clip aggiunte alla voce di ${esc(c.v.name)}. ${r.no} segnate come non di ${esc(c.v.name)}.</p>
+      <p class="small dim">Non è stato tolto nulla dalle riunioni. Un "no" insegna solo all'app come non suona ${esc(c.v.name)}. Per applicare la voce aggiornata a una riunione vecchia, aprila e scegli il numero di persone nel menu.</p>
       <button class="primary wide" data-act="closesheet">OK</button>`);
-  } catch (e) { console.error(e); resetWorker(); closeSheet(); toast('Could not save the answers: ' + e.message, 5000); }
+  } catch (e) { console.error(e); resetWorker(); closeSheet(); toast('Non sono riuscito a salvare le risposte: ' + e.message, 5000); }
   finally { wake.off(); try { localStorage.removeItem('crumb'); } catch {} }
 }
 
@@ -148,7 +148,7 @@ async function ensureAudio2(silent) {
   const m = S.m;
   if (!m || !m.samples || m.textOnly || (P.id === m.id && P.url)) return;
   if (P.url) URL.revokeObjectURL(P.url);
-  if (!silent) toast('Preparing audio…');
+  if (!silent) toast('Preparo l\'audio…');
   const orig = m.origAudio ? await db.getBlob(m.origAudio) : null;
   P.url = URL.createObjectURL(orig || (await buildWav(m))); P.id = m.id;
   audio.src = P.url;
@@ -158,13 +158,13 @@ async function ensureAudio2(silent) {
 }
 async function jump(t) {
   if (!S.m || !S.m.samples || S.rec) return;
-  if (S.m._audioMissing) return toast('The audio is on your other device. Open the meeting menu to download it from Google Drive', 4000);
-  if (S.m.textOnly) return toast('The audio of this meeting was removed');
+  if (S.m._audioMissing) return toast('L\'audio è sull\'altro dispositivo. Apri il menu della riunione per scaricarlo da Google Drive', 4000);
+  if (S.m.textOnly) return toast('L\'audio di questa riunione è stato eliminato');
   // play() must start inside the tap on iOS, so kick it off before any long await when possible
   if (P.id !== S.m.id) await ensureAudio();
   if (!S.m) return;
   audio.currentTime = Math.max(0, t);
-  try { await audio.play(); } catch { toast('Tap ▶ to play'); }
+  try { await audio.play(); } catch { toast('Tocca ▶ per ascoltare'); }
 }
 function unloadAudio() { audio.pause(); audio.removeAttribute('src'); audio.load(); if (P.url) URL.revokeObjectURL(P.url); P.url = null; P.id = null; }
 $('#pp').onclick = async () => { await ensureAudio(); audio.paused ? audio.play() : audio.pause(); };
@@ -204,7 +204,7 @@ const ICON = {
   person: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>',
   arrow: '<svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
 };
-const initials = (n) => { const w = String(n).trim().split(/\s+/); return /^Speaker$/i.test(w[0]) && w[1] ? 'S' + w[1] : (w[0][0] || '?').toUpperCase() + (w[1] ? w[1][0].toUpperCase() : ''); };
+const initials = (n) => { const w = String(n).trim().split(/\s+/); return /^(Speaker|Persona)$/i.test(w[0]) && w[1] ? 'P' + w[1] : (w[0][0] || '?').toUpperCase() + (w[1] ? w[1][0].toUpperCase() : ''); };
 const avatar = (m, i) => `<span class="av c${i % 6}">${esc(initials(spkName(m, i)))}</span>`;
 const spkIds = (m) => { const ids = [...new Set((m.segments || []).map((s) => s.spk))]; return ids.length ? ids.sort((a, b) => a - b) : []; };
 const greeting = () => ''; // the hourly message is written by fx.js (fx.hello)
@@ -243,18 +243,18 @@ async function renderHome() {
     ${sunPath(S.list)}
     ${crashNote ? `<div class="warn">${esc(crashNote)}</div>` : ''}
     ${standalone ? '' : ANDROID
-      ? (installPrompt ? `<div class="warn">Install the app for best results, then open it from its icon.<br><button class="primary" style="margin-top:10px" data-act="install">Install the app</button></div>`
-        : `<div class="warn">Install for best results: in Chrome tap <b>⋮</b> then <b>Add to Home screen</b> (or <b>Install app</b>), and open the app from its icon.</div>`)
-      : `<div class="warn">Install for best results: tap <b>Share</b> then <b>Add to Home Screen</b>, and open the app from its icon.</div>`}
-    <div class="carousel"><button class="mcard plan" data-act="plan" aria-label="Prepare a future meeting"><span class="plus">${ICON.plus}</span><span>Prepare a meeting</span></button>${cards.map((m, i) => mcard(m, i)).join('')}${S.list.length > 30 ? `<button class="mcard plan" data-act="allmeetings"><span>See all ${S.list.length}</span></button>` : ''}</div>
+      ? (installPrompt ? `<div class="warn">Installa l'app per usarla al meglio, poi aprila dalla sua icona.<br><button class="primary" style="margin-top:10px" data-act="install">Installa l'app</button></div>`
+        : `<div class="warn">Per usarla al meglio installala: in Chrome tocca <b>⋮</b> poi <b>Aggiungi a schermata Home</b> (o <b>Installa app</b>), e aprila dalla sua icona.</div>`)
+      : `<div class="warn">Per usarla al meglio installala: tocca <b>Condividi</b> poi <b>Aggiungi alla schermata Home</b>, e aprila dalla sua icona.</div>`}
+    <div class="carousel"><button class="mcard plan" data-act="plan" aria-label="Prepara una riunione"><span class="plus">${ICON.plus}</span><span>Prepara una riunione</span></button>${cards.map((m, i) => mcard(m, i)).join('')}${S.list.length > 30 ? `<button class="mcard plan" data-act="allmeetings"><span>Vedi tutte (${S.list.length})</span></button>` : ''}</div>
     <div class="stats">
       <button class="stat" data-act="alltasks"><big>${open}</big><span>open task${open === 1 ? '' : 's'} ›</span></button>
       <button class="stat teal" data-act="allmeetings"><big>${S.list.length}</big><span>meeting${S.list.length === 1 ? '' : 's'}${mSize ? ' · ' + mSize : ''} ›</span></button>
     </div>
-    ${S.list.length ? '<div class="sechead">Recent</div><p class="small dim" style="margin:-4px 0 6px;font-weight:400">Swipe a meeting to the left to delete it.</p>' : ''}
-    ${S.list.slice(0, 5).map(meetingRow).join('') || '<p class="dim center" style="margin-top:28px">No meetings yet. Tap the microphone to start one.</p>'}
-    ${S.list.length > 5 ? `<button class="wide" data-act="allmeetings">See all ${S.list.length} meetings</button>` : ''}
-    <div class="micdock"><button class="micbig" data-act="new" aria-label="Start recording">${ICON.mic}</button></div></div>`;
+    ${S.list.length ? '<div class="sechead">Recenti</div><p class="small dim" style="margin:-4px 0 6px;font-weight:400">Scorri una riunione verso sinistra per eliminarla.</p>' : ''}
+    ${S.list.slice(0, 5).map(meetingRow).join('') || '<p class="dim center" style="margin-top:28px">Ancora nessuna riunione. Tocca il microfono per iniziarne una.</p>'}
+    ${S.list.length > 5 ? `<button class="wide" data-act="allmeetings">Vedi tutte le ${S.list.length} riunioni</button>` : ''}
+    <div class="micdock"><button class="micbig" data-act="new" aria-label="Inizia a registrare">${ICON.mic}</button></div></div>`;
 }
 
 // The four-dot menu on Home: Voices and Settings live here.
@@ -272,20 +272,20 @@ async function homeMenu(tab = S.menuTab || 'voices') {
   const group = (title, rows) => `<div class="mgtitle">${title}</div><div class="mgroup">${rows.join('')}</div>`;
   const ss = syncState();
   const body = tab === 'voices' ? `
-    <label class="mcardrow"><span class="mtx"><b>Recognise saved voices</b><small>Names people automatically in new meetings</small></span><input type="checkbox" class="mtog" data-set="voices" ${settings.voices ? 'checked' : ''}></label>
+    <label class="mcardrow"><span class="mtx"><b>Riconosci le voci salvate</b><small>Dà il nome alle persone in automatico nelle nuove riunioni</small></span><input type="checkbox" class="mtog" data-set="voices" ${settings.voices ? 'checked' : ''}></label>
     ${voices.map((v, i) => `<div class="vcard${v.me ? ' me' : ''}" style="--vc:${VCOL[i % VCOL.length][0]};--vt:${VCOL[i % VCOL.length][1]}">
-      <div class="vtop"><span class="vav">${esc((v.name || '?').trim().charAt(0).toUpperCase())}</span><span><b>${esc(v.name)}${v.me ? ' · you' : ''}</b><span class="vsub">${bars(v.n || 1)} ${v.n || 1} sample${(v.n || 1) > 1 ? 's' : ''}</span></span></div>
-      <div class="vbtns"><button data-act="voicerename" data-id="${v.id}">${I.pen}Rename</button><button data-act="voicecheck" data-id="${v.id}">${I.ear}Check</button><button class="del" data-act="voicedel" data-id="${v.id}">${I.bin}Remove</button></div></div>`).join('')}
-    <div class="vadd">+ Add someone: open a transcript, tap their name, type who it is and choose Remember this voice</div>
-    <button class="vme" data-act="voiceme">${ICON.mic}${voices.some((v) => v.me) ? 'Improve my voice (15 s)' : 'Add my voice (15 s)'}</button>
-    <p class="small dim mnote">Tap Check to listen to a few clips and confirm whether they are that person. Each answer makes recognition more exact. Voices are stored only on your devices.</p>` : `
-    ${group('TRANSCRIPTION', [pick('model', 'wave', 'Quality', MODELS, settings.model), pick('language', 'globe', 'Language', LANGS, settings.language), pick('neural', 'ppl', 'Speaker detection', [['0', 'Basic (instant, no download)'], ['1', 'Better (voice model, ~100 MB download)']], settings.neural ? '1' : '0')])}
-    ${group('PERFORMANCE', [toggle('gpu', 'Use graphics chip', 'Faster. Turn off if transcription fails'), toggle('coi', 'Multi-core', self.crossOriginIsolated ? 'Active' : settings.coi ? 'Starts after the app reloads once' : 'Turn off if transcription fails')])}
-    ${group('YOUR DATA', [link('storage', 'disk', 'Storage', usage ? `<small>${(usage / 1e6).toFixed(0)} MB in total, models included</small>` : ''),
-      link('syncsheet', 'cloud', 'Google Drive', ss.on ? `<small>${ss.error ? 'Needs attention' : ss.last ? `Synced ${ago(ss.last)}` : 'On'}</small>` : '<small>Sync between your devices</small>', `<span class="mstat ${ss.on ? (ss.error ? 'warn' : 'on') : ''}">${ss.on ? (ss.error ? '● Check' : '● On') : 'Off'}</span>`),
-      link('backup', 'box', 'Back up or restore')])}
-    <p class="small dim mnote">Everything is processed on this phone. Models are downloaded once, then work offline.</p>`;
-  sheet(`<h2>Menu</h2><div class="tabs menutabs"><button class="${tab === 'voices' ? 'on' : ''}" data-act="menutab" data-tab="voices">Voices${voices.length ? ` (${voices.length})` : ''}</button><button class="${tab === 'settings' ? 'on' : ''}" data-act="menutab" data-tab="settings">Settings</button></div><div class="menubody">${body}</div>`);
+      <div class="vtop"><span class="vav">${esc((v.name || '?').trim().charAt(0).toUpperCase())}</span><span><b>${esc(v.name)}${v.me ? ' · tu' : ''}</b><span class="vsub">${bars(v.n || 1)} ${v.n || 1} ${(v.n || 1) > 1 ? 'campioni' : 'campione'}</span></span></div>
+      <div class="vbtns"><button data-act="voicerename" data-id="${v.id}">${I.pen}Rinomina</button><button data-act="voicecheck" data-id="${v.id}">${I.ear}Verifica</button><button class="del" data-act="voicedel" data-id="${v.id}">${I.bin}Elimina</button></div></div>`).join('')}
+    <div class="vadd">+ Aggiungi una persona: apri una trascrizione, tocca il suo nome, scrivi chi è e scegli Ricorda questa voce</div>
+    <button class="vme" data-act="voiceme">${ICON.mic}${voices.some((v) => v.me) ? 'Migliora la mia voce (15 s)' : 'Aggiungi la mia voce (15 s)'}</button>
+    <p class="small dim mnote">Tocca Verifica per ascoltare qualche clip e confermare se è quella persona. Ogni risposta rende il riconoscimento più preciso. Le voci restano solo sui tuoi dispositivi.</p>` : `
+    ${group('TRASCRIZIONE', [pick('model', 'wave', 'Qualità', MODELS, settings.model), pick('language', 'globe', 'Lingua', LANGS, settings.language), pick('neural', 'ppl', 'Riconoscimento persone', [['0', 'Base (immediato, nessun download)'], ['1', 'Migliore (modello voci, ~100 MB da scaricare)']], settings.neural ? '1' : '0')])}
+    ${group('PRESTAZIONI', [toggle('gpu', 'Usa il chip grafico', 'Più veloce. Disattiva se la trascrizione non riesce'), toggle('coi', 'Più core', self.crossOriginIsolated ? 'Attivo' : settings.coi ? 'Parte dopo che l\'app si ricarica una volta' : 'Disattiva se la trascrizione non riesce')])}
+    ${group('I TUOI DATI', [link('storage', 'disk', 'Spazio', usage ? `<small>${(usage / 1e6).toFixed(0)} MB in tutto, modelli compresi</small>` : ''),
+      link('syncsheet', 'cloud', 'Google Drive', ss.on ? `<small>${ss.error ? 'Da controllare' : ss.last ? `Sincronizzato ${ago(ss.last)}` : 'Attivo'}</small>` : '<small>Sincronizza tra i tuoi dispositivi</small>', `<span class="mstat ${ss.on ? (ss.error ? 'warn' : 'on') : ''}">${ss.on ? (ss.error ? '● Controlla' : '● Attivo') : 'No'}</span>`),
+      link('backup', 'box', 'Backup e ripristino')])}
+    <p class="small dim mnote">Tutto viene elaborato su questo telefono. I modelli si scaricano una volta, poi funzionano offline.</p>`;
+  sheet(`<h2>Menu</h2><div class="tabs menutabs"><button class="${tab === 'voices' ? 'on' : ''}" data-act="menutab" data-tab="voices">Voci${voices.length ? ` (${voices.length})` : ''}</button><button class="${tab === 'settings' ? 'on' : ''}" data-act="menutab" data-tab="settings">Impostazioni</button></div><div class="menubody">${body}</div>`);
 }
 const VCOL = [['#D7F2EC', '#0E8A7C'], ['#FDEFD0', '#C98A0B'], ['#FBE0EE', '#B5236B'], ['#E6E0FA', '#6A4BC4'], ['#E0EEFD', '#1F55D6'], ['#FFE3DC', '#D9502F']];
 const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
@@ -315,32 +315,32 @@ function syncPill() {
     el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));z-index:15;border:0;border-radius:999px;padding:9px 16px;background:#1F55D6;color:#fff;font:600 14px Montserrat,system-ui,sans-serif;box-shadow:0 4px 14px rgba(31,85,214,.35);width:auto';
     document.body.appendChild(el);
   }
-  el.textContent = '↻ Tap to sync with Google Drive'; el.hidden = false;
+  el.textContent = '↻ Tocca per sincronizzare con Google Drive'; el.hidden = false;
 }
 function syncLabel() {
   const s = syncState();
-  if (!s.on || !s.signedInOnce) return 'Sync with Google Drive: off';
-  if (s.error) return 'Sync with Google Drive: needs attention';
-  return `Sync with Google Drive: on${s.last ? `, last ${ago(s.last)}` : ''}`;
+  if (!s.on || !s.signedInOnce) return 'Sincronizzazione con Google Drive: disattiva';
+  if (s.error) return 'Sincronizzazione con Google Drive: da controllare';
+  return `Sincronizzazione con Google Drive: attiva${s.last ? `, ultima ${ago(s.last)}` : ''}`;
 }
-function ago(t) { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' }); }
+function ago(t) { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? 'adesso' : m < 60 ? `${m} min fa` : m < 1440 ? `${Math.round(m / 60)} h fa` : new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' }); }
 const syncHero = (title, sub) => `<div class="syhero"><span class="syd">${MI.phone}</span><i></i><span class="syc">${MI.cloud}</span><i></i><span class="syd">${MI.laptop}</span></div><div class="sytitle"><b>${title}</b><p>${sub}</p></div>`;
 function syncSheet() {
   const s = syncState();
-  if (!s.on || !s.signedInOnce) return sheet(`<div class="menubody">${syncHero('Your meetings, on every device', 'Kept in a hidden folder in your own Google Drive that only this app can see. Free, it uses your Drive space.')}
-    <div class="mgroup syinfo">${[['doc', 'Meetings, tasks, slides and photos'], ['wave', 'Saved voices'], ['mute', 'Audio, downloaded on other devices when you tap it']].map(([k, t]) => `<div class="mrow"><span class="mic2">${MI[k]}</span><span class="mtx"><b>${t}</b></span></div>`).join('')}</div>
-    ${s.builtInClientId ? '' : `<p class="small dim">Google client ID (from the setup steps)</p><input id="syncid" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="….apps.googleusercontent.com" value="${esc(s.clientId)}">`}
-    <button class="vme blue" data-act="syncstart">${MI.cloud}Sign in with Google and turn on sync</button>
-    <p class="small dim mnote">Google may say the app isn't verified, because it is your own private app. Tap Continue.</p>
+  if (!s.on || !s.signedInOnce) return sheet(`<div class="menubody">${syncHero('Le tue riunioni, su ogni dispositivo', 'Conservate in una cartella nascosta del tuo Google Drive che vede solo questa app. Gratis, usa il tuo spazio Drive.')}
+    <div class="mgroup syinfo">${[['doc', 'Riunioni, attività, documenti e foto'], ['wave', 'Voci salvate'], ['mute', 'Audio, scaricato sugli altri dispositivi quando lo tocchi']].map(([k, t]) => `<div class="mrow"><span class="mic2">${MI[k]}</span><span class="mtx"><b>${t}</b></span></div>`).join('')}</div>
+    ${s.builtInClientId ? '' : `<p class="small dim">Google client ID (dai passaggi di configurazione)</p><input id="syncid" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="….apps.googleusercontent.com" value="${esc(s.clientId)}">`}
+    <button class="vme blue" data-act="syncstart">${MI.cloud}Accedi con Google e attiva la sincronizzazione</button>
+    <p class="small dim mnote">Google potrebbe dire che l'app non è verificata, perché è un'app privata tua. Tocca Continua.</p>
     ${s.error ? `<p class="small">${esc(s.error)}</p>` : ''}
-    <button class="sylink" data-act="closesheet">Not now</button></div>`);
+    <button class="sylink" data-act="closesheet">Non ora</button></div>`);
   const n = (S.list || []).length;
-  sheet(`<div class="menubody">${syncHero(s.running ? 'Syncing…' : s.error ? 'Sync needs attention' : 'Your meetings, on every device', s.error ? esc(s.error) : 'Synced through a hidden folder in your Google Drive. Free.')}
-    <div class="systats"><span><b>${n}</b><small>meeting${n === 1 ? '' : 's'}</small></span><span><b id="syncprog">${s.running ? '…' : s.last ? ago(s.last).replace(' ago', '') : '–'}</b><small>${s.last && !s.running ? 'since sync' : 'last sync'}</small></span><span><b>${s.audio ? 'All' : 'On tap'}</b><small>audio download</small></span></div>
-    <div class="mgroup"><label class="mrow"><span class="mic2 gpu">${MI.wave}</span><span class="mtx"><b>Download all audio</b><small>${s.audio ? 'Every recording comes to this device' : 'Off: fetch it per meeting, saves space'}</small></span><input type="checkbox" class="mtog" data-syncaudio="1" ${s.audio ? 'checked' : ''}></label></div>
-    <button class="vme" data-act="syncnow">${MI.redo}${s.signedIn ? 'Sync now' : 'Sign in to Google and sync'}</button>
-    <p class="small dim mnote">Syncs when the app opens, shortly after every change, and when you tap Sync now, never while recording. If a meeting changed on two devices, the latest change wins. Deleting a meeting deletes it everywhere. Recordings always go up to Drive; other devices get them with Download audio.</p>
-    <button class="sylink" data-act="syncoff">Turn off sync on this device</button></div>`);
+  sheet(`<div class="menubody">${syncHero(s.running ? 'Sincronizzo…' : s.error ? 'Sincronizzazione da controllare' : 'Le tue riunioni, su ogni dispositivo', s.error ? esc(s.error) : 'Sincronizzate tramite una cartella nascosta del tuo Google Drive. Gratis.')}
+    <div class="systats"><span><b>${n}</b><small>${n === 1 ? 'riunione' : 'riunioni'}</small></span><span><b id="syncprog">${s.running ? '…' : s.last ? ago(s.last).replace(' fa', '') : '–'}</b><small>${s.last && !s.running ? 'dall\'ultima' : 'ultima sincr.'}</small></span><span><b>${s.audio ? 'Tutto' : 'Su richiesta'}</b><small>download audio</small></span></div>
+    <div class="mgroup"><label class="mrow"><span class="mic2 gpu">${MI.wave}</span><span class="mtx"><b>Scarica tutto l'audio</b><small>${s.audio ? 'Ogni registrazione arriva su questo dispositivo' : 'No: scaricalo per singola riunione, risparmia spazio'}</small></span><input type="checkbox" class="mtog" data-syncaudio="1" ${s.audio ? 'checked' : ''}></label></div>
+    <button class="vme" data-act="syncnow">${MI.redo}${s.signedIn ? 'Sincronizza ora' : 'Accedi a Google e sincronizza'}</button>
+    <p class="small dim mnote">Sincronizza all'apertura, poco dopo ogni modifica e quando tocchi Sincronizza ora, mai durante la registrazione. Se una riunione cambia su due dispositivi, vince la modifica più recente. Eliminare una riunione la elimina ovunque. Le registrazioni vanno sempre su Drive; gli altri dispositivi le prendono con Scarica audio.</p>
+    <button class="sylink" data-act="syncoff">Disattiva la sincronizzazione su questo dispositivo</button></div>`);
 }
 
 const hourNow = () => { const d = new Date(); return d.getHours() + d.getMinutes() / 60; };
@@ -392,12 +392,12 @@ function sunPath(list) {
   const next = items.find((x) => !x.done && x.h >= h);
   const legend = items.length
     ? items.slice(0, 3).map((x) => `<span class="${x.done ? 'done' : ''}">● ${fmt(x.h)} ${esc(x.m.title.length > 22 ? x.m.title.slice(0, 21) + '…' : x.m.title)}</span>`).join(' · ')
-    : night ? 'No meetings today. Rest well.' : 'No meetings today yet.';
+    : night ? 'Nessuna riunione oggi. Buon riposo.' : 'Ancora nessuna riunione oggi.';
   return `<div class="sunpath withscene" aria-hidden="true">${sceneHtml(night, sunUp())}
     <svg viewBox="0 0 350 140" preserveAspectRatio="none"><path class="arc" d="M20 110 Q175 -20 330 110"/>${dots}
       <text x="20" y="132">9</text><text x="175" y="132">14</text><text x="330" y="132">19</text></svg>
     <span class="orb" style="left:${(ox / 350 * 100).toFixed(2)}%;top:${oy.toFixed(0)}px">${orb}</span>${extras}
-  </div><div class="sunlegend">${next ? `Next: <b>${esc(next.m.title)}</b> at ${fmt(next.h)}` : legend}</div>`;
+  </div><div class="sunlegend">${next ? `Prossima: <b>${esc(next.m.title)}</b> alle ${fmt(next.h)}` : legend}</div>`;
 }
 
 // A meeting prepared ahead shows when it is planned for; a recorded one shows when it was recorded.
@@ -408,7 +408,7 @@ function mcard(m, i) {
   const when = mWhen(m);
   const day = when.toDateString() === new Date().toDateString() ? when.toLocaleTimeString([], { timeStyle: 'short' }) : when.toLocaleDateString([], { day: 'numeric', month: 'short' });
   const bars = [20, 36, 52, 28, 44, 18, 34].map((h) => `<i style="height:${h}px"></i>`).join('');
-  const n = nOpen ? `<big>${nOpen}</big> / open task${nOpen === 1 ? '' : 's'}` : m.segments?.length ? 'Transcribed' : m.duration ? 'Not transcribed yet' : (m.attendees || []).length ? `Ready · ${m.attendees.length} ${m.attendees.length === 1 ? 'person' : 'people'}` : 'Ready to record';
+  const n = nOpen ? `<big>${nOpen}</big> / ${nOpen === 1 ? 'attività aperta' : 'attività aperte'}` : m.segments?.length ? 'Trascritta' : m.duration ? 'Da trascrivere' : (m.attendees || []).length ? `Pronta · ${m.attendees.length} ${m.attendees.length === 1 ? 'persona' : 'persone'}` : 'Pronta da registrare';
   return `<button class="mcard ${i ? 'alt' : ''}" data-act="open" data-id="${m.id}"><span class="when"><span>${day}${m.duration ? ' · ' + fmtTime(m.duration) : ''}</span><span>${Object.keys(m.speakers || {}).length || ''}</span></span>
     <span class="bars" aria-hidden="true">${bars}</span><span><b>${esc(m.title)}</b><span class="n" style="display:block">${n}</span></span></button>`;
 }
@@ -422,13 +422,13 @@ function meetingRow(m) {
   const ids = Object.keys(m.speakers || {}).map(Number).slice(0, 3);
   const nOpen = (m.tasks || []).filter((t) => !t.done).length;
   const when = mWhen(m).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-  const info = [when, m.duration ? fmtTime(m.duration) : 'not recorded', m.tasks?.length ? `${nOpen} open task${nOpen === 1 ? '' : 's'}` : m.segments?.length ? 'transcribed' : ''].filter(Boolean).join(' · ');
+  const info = [when, m.duration ? fmtTime(m.duration) : 'non registrata', m.tasks?.length ? `${nOpen} ${nOpen === 1 ? 'attività aperta' : 'attività aperte'}` : m.segments?.length ? 'trascritta' : ''].filter(Boolean).join(' · ');
   return `<button class="meeting" data-act="open" data-id="${m.id}">${dtile(m)}<span class="grow"><b>${esc(m.title)}</b><span class="dim">${info}</span></span>
     ${ids.length ? `<span class="avs">${ids.map((i) => avatar(m, i)).join('')}</span>` : ''}</button>`;
 }
 
 function subHeader(title, sub) {
-  return `<div class="top"><div class="row"><button class="iconbtn" data-act="home" aria-label="Back">${ICON.back}</button>
+  return `<div class="top"><div class="row"><button class="iconbtn" data-act="home" aria-label="Indietro">${ICON.back}</button>
     <div class="ttl"><b>${esc(title)}</b><span>${esc(sub)}</span></div></div></div>`;
 }
 
@@ -439,9 +439,9 @@ async function renderAllMeetings() {
   const n = S.list.length, secs = S.list.reduce((t, m) => t + (m.duration || 0), 0);
   const hrs = secs >= 3600 ? `${Math.floor(secs / 3600)} h ${Math.round((secs % 3600) / 60)} min` : `${Math.round(secs / 60)} min`;
   app.innerHTML = `<div class="page allmeet"><div class="athero amhero">
-      <div class="row"><button class="iconbtn" data-act="home" aria-label="Back">${ICON.back}</button><b class="amttl">All meetings</b></div>
-      <div class="amstat"><big>${n}</big><span>meeting${n === 1 ? '' : 's'}${secs ? ' · ' + hrs + ' recorded' : ''}</span></div>
-      ${n > 3 ? `<label class="amsearch">${MI.search}<input type="text" id="mfilter" placeholder="Search titles, people, words" value="${esc(S.mfilter || '')}"></label>` : ''}</div>
+      <div class="row"><button class="iconbtn" data-act="home" aria-label="Indietro">${ICON.back}</button><b class="amttl">Tutte le riunioni</b></div>
+      <div class="amstat"><big>${n}</big><span>${n === 1 ? 'riunione' : 'riunioni'}${secs ? ' · ' + hrs + ' registrate' : ''}</span></div>
+      ${n > 3 ? `<label class="amsearch">${MI.search}<input type="text" id="mfilter" placeholder="Cerca titoli, persone, parole" value="${esc(S.mfilter || '')}"></label>` : ''}</div>
     <div id="mlist">${allMeetingsRows()}</div></div>`;
 }
 const AMCOL = ['#1F55D6', '#0E8A7C', '#6A4BC4', '#C98A0B', '#B5236B', '#5E6B0E'];
@@ -449,21 +449,21 @@ function dayLabel(t) {
   const d = new Date(t), today = new Date(); today.setHours(0, 0, 0, 0);
   const diff = Math.round((today - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
   const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-  const day = diff === 0 ? 'Today' : diff === 1 ? 'Yesterday' : diff > 1 && diff < 7 ? d.toLocaleDateString([], { weekday: 'short' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+  const day = diff === 0 ? 'Oggi' : diff === 1 ? 'Ieri' : diff > 1 && diff < 7 ? d.toLocaleDateString([], { weekday: 'short' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
   return `${day} · ${time}`;
 }
 function amCard(m, i) {
   const ids = Object.keys(m.speakers || {}).map(Number).slice(0, 3);
   const tot = (m.tasks || []).length, done = (m.tasks || []).filter((t) => t.done).length;
-  const status = tot ? `<span class="ambar"><i style="width:${Math.round((done / tot) * 100)}%"></i></span><span class="amn">${done}/${tot} tasks</span>`
-    : `<span class="amn grow">${m.segments?.length ? 'Transcribed' : m.samples ? 'Recorded' : 'Not recorded yet'}</span>`;
+  const status = tot ? `<span class="ambar"><i style="width:${Math.round((done / tot) * 100)}%"></i></span><span class="amn">${done}/${tot} attività</span>`
+    : `<span class="amn grow">${m.segments?.length ? 'Trascritta' : m.samples ? 'Registrata' : 'Non ancora registrata'}</span>`;
   return `<button class="meeting amcard" data-act="open" data-id="${m.id}" style="--c:${AMCOL[i % AMCOL.length]}"><span class="amtop"><span>${esc(dayLabel(m.createdAt))}</span><span>${m.duration ? fmtTime(m.duration) : ''}</span></span>
     <b>${esc(m.title)}</b><span class="ambot">${status}${ids.length ? `<span class="avs">${ids.map((k) => avatar(m, k)).join('')}</span>` : ''}</span></button>`;
 }
 function allMeetingsRows() {
   const q = (S.mfilter || '').trim().toLowerCase();
   const hit = (m) => !q || m.title.toLowerCase().includes(q) || Object.values(m.speakers || {}).some((n) => n.toLowerCase().includes(q)) || (m.tasks || []).some((t) => t.text.toLowerCase().includes(q)) || (m.segments || []).some((x) => x.text.toLowerCase().includes(q));
-  return S.list.map((m, i) => (hit(m) ? amCard(m, i) : '')).join('') || '<p class="dim center" style="margin-top:28px">Nothing found.</p>';
+  return S.list.map((m, i) => (hit(m) ? amCard(m, i) : '')).join('') || '<p class="dim center" style="margin-top:28px">Nessun risultato.</p>';
 }
 
 // Open tasks from every meeting, grouped by meeting.
@@ -473,14 +473,14 @@ const atViewNow = () => { const v = S.atView || localStorage.getItem('atView') |
 function taskRow(m, t, local, show = {}) {
   const sl = t.slide ? getSlides(m).find((x) => x.n === t.slide) : null;
   const sTitle = sl && sl.title && !/^slide \d+$/i.test(sl.title) && sl.source !== 'photo' && sl.source !== 'prephoto' ? ' · ' + esc(sl.title.length > 22 ? sl.title.slice(0, 21) + '…' : sl.title) : '';
-  const slideBtn = t.slide && show.slide !== false ? `<button class="atc blue" data-act="${local ? 'viewslide' : 'slidein'}" data-mid="${m.id}" data-n="${t.slide}">Slide ${t.slide}${sTitle}</button>` : '';
-  return `<div class="task atrow ${t.done ? 'done' : ''}"><input type="checkbox" data-act="${local ? 'toggle' : 'toggleall'}" data-mid="${local ? '' : m.id}" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Done">
+  const slideBtn = t.slide && show.slide !== false ? `<button class="atc blue" data-act="${local ? 'viewslide' : 'slidein'}" data-mid="${m.id}" data-n="${t.slide}">Doc. ${t.slide}${sTitle}</button>` : '';
+  return `<div class="task atrow ${t.done ? 'done' : ''}"><input type="checkbox" data-act="${local ? 'toggle' : 'toggleall'}" data-mid="${local ? '' : m.id}" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="Fatto">
     <div class="grow"><div class="tx" role="button" data-act="taskedit" data-mid="${m.id}" data-id="${t.id}">${esc(t.text)}</div>${local && t.quote ? `<div class="atq">“${esc(t.quote)}”${t.by ? ` · ${esc(t.by)}` : ''}</div>` : ''}<div class="atchips">
       ${!local && show.meeting !== false ? `<button class="atc" data-act="opentasks" data-id="${m.id}">${esc(m.title.length > 26 ? m.title.slice(0, 25) + '…' : m.title)}</button>` : ''}
       ${slideBtn}
       ${hasT(t) && show.time !== false ? `<button class="atc ink" data-act="${local ? 'jump' : 'jumpin'}" data-mid="${m.id}" data-t="${Math.max(0, t.t - 3)}">▶ ${fmtTime(t.t)}</button>` : ''}
-      ${t.owner && show.owner !== false ? `<span class="atc">For ${esc(t.owner)}</span>` : ''}
-      ${local ? `<button class="atc ink" data-act="taskprompt" data-id="${t.id}">✦ Ask Claude</button>` : ''}</div></div></div>`;
+      ${t.owner && show.owner !== false ? `<span class="atc">Per ${esc(t.owner)}</span>` : ''}
+      ${local ? `<button class="atc ink" data-act="taskprompt" data-id="${t.id}">✦ Chiedi a Claude</button>` : ''}</div></div></div>`;
 }
 function taskInner(m, tasks, v, isMe, local) {
   const sub = (label, n, extra = '', act = '') => `<div class="atsub" ${act}>${extra}<span class="grow">${label}</span><span>${n}</span></div>`;
@@ -495,24 +495,24 @@ function taskInner(m, tasks, v, isMe, local) {
     for (const n of nums) {
       const sl = slides.find((x) => x.n === n), ys = tasks.filter((t) => t.slide === n).sort((p, q) => (p.t ?? 1e9) - (q.t ?? 1e9));
       const thumb = sl && sl.img ? `<img class="atthumb" data-blob="${sl.img}" alt="">` : `<span class="atthumb ph">${n}</span>`;
-      inner += sub(`Slide ${n}${sl && sl.title && !/^slide \d+$/i.test(sl.title) && sl.source !== 'photo' ? ' · ' + esc(sl.title) : ''} ›`, ys.length, thumb, `role="button" data-act="${local ? 'viewslide' : 'slidein'}" data-mid="${m.id}" data-n="${n}"`) + ys.map((t) => row(t, { slide: false })).join('');
+      inner += sub(`Documento ${n}${sl && sl.title && !/^slide \d+$/i.test(sl.title) && sl.source !== 'photo' ? ' · ' + esc(sl.title) : ''} ›`, ys.length, thumb, `role="button" data-act="${local ? 'viewslide' : 'slidein'}" data-mid="${m.id}" data-n="${n}"`) + ys.map((t) => row(t, { slide: false })).join('');
     }
     const other = tasks.filter((t) => !t.slide);
-    if (other.length) inner += sub('Not about a slide', other.length) + other.map((t) => row(t, { slide: false })).join('');
+    if (other.length) inner += sub('Senza documento', other.length) + other.map((t) => row(t, { slide: false })).join('');
   } else {
     const groups = new Map();
-    for (const t of tasks) { const k = isMe(t.owner) ? 'You' : t.owner.trim(); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); }
-    const keys = [...groups.keys()].sort((p, q) => (p === 'You' ? -1 : q === 'You' ? 1 : groups.get(q).length - groups.get(p).length));
+    for (const t of tasks) { const k = isMe(t.owner) ? 'Tu' : t.owner.trim(); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); }
+    const keys = [...groups.keys()].sort((p, q) => (p === 'Tu' ? -1 : q === 'Tu' ? 1 : groups.get(q).length - groups.get(p).length));
     for (const k of keys) {
       const ys = groups.get(k).sort((p, q) => (p.t ?? 1e9) - (q.t ?? 1e9));
-      const avc = k === 'You' ? '3 meav' : [...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) % 6;
+      const avc = k === 'Tu' ? '3 meav' : [...k].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 0) % 6;
       inner += sub(esc(k), ys.length, `<span class="av c${avc}">${esc(initials(k))}</span>`) + ys.map((t) => row(t, { owner: false })).join('');
     }
   }
   return inner;
 }
-const meChecker = (voices) => { const meName = (voices.find((x) => x.me) || {}).name; return (o) => !o || /^(me|you|io)$/i.test(o) || (meName && o.toLowerCase() === meName.toLowerCase()); };
-const viewSwitch = (v) => `<div class="atviews">${[['time', 'Time', ICON.clock], ['slide', 'Slide', ICON.slide], ['person', 'Person', ICON.person]].map(([k, l, ic]) => `<button class="${v === k ? 'on' : ''}" data-act="atview" data-v="${k}">${ic}${l}</button>`).join('')}</div>`;
+const meChecker = (voices) => { const meName = (voices.find((x) => x.me) || {}).name; return (o) => !o || /^(me|you|io|tu|notaio|il notaio)$/i.test(o) || (meName && o.toLowerCase() === meName.toLowerCase()); };
+const viewSwitch = (v) => `<div class="atviews">${[['time', 'Ora', ICON.clock], ['slide', 'Documento', ICON.slide], ['person', 'Persona', ICON.person]].map(([k, l, ic]) => `<button class="${v === k ? 'on' : ''}" data-act="atview" data-v="${k}">${ic}${l}</button>`).join('')}</div>`;
 
 const atClosed = () => { try { return new Set(JSON.parse(localStorage.getItem('atClosed') || '[]')); } catch { return new Set(); } };
 async function renderAllTasks() {
@@ -528,18 +528,18 @@ async function renderAllTasks() {
   for (const m of S.list) {
     const ts = (m.tasks || []).filter(keep); if (!ts.length) continue;
     const shut = atClosed().has(m.id);
-    body += `<div class="atgroup ${shut ? 'shut' : ''}"><div class="athead" role="button" data-act="atfold" data-id="${m.id}" aria-expanded="${!shut}"><span class="grow"><b>${esc(m.title)}</b><span>${new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span></span><span class="n">${ts.filter((t) => !t.done).length} ${S.showDone ? '' : 'open'}</span><span class="chev" aria-hidden="true">⌄</span></div>
-      <div class="atbody">${taskInner(m, ts, v, isMe, false)}<button class="atopen" data-act="opentasks" data-id="${m.id}">Open this meeting ›</button></div></div>`;
+    body += `<div class="atgroup ${shut ? 'shut' : ''}"><div class="athead" role="button" data-act="atfold" data-id="${m.id}" aria-expanded="${!shut}"><span class="grow"><b>${esc(m.title)}</b><span>${new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span></span><span class="n">${ts.filter((t) => !t.done).length} ${S.showDone ? '' : 'aperte'}</span><span class="chev" aria-hidden="true">⌄</span></div>
+      <div class="atbody">${taskInner(m, ts, v, isMe, false)}<button class="atopen" data-act="opentasks" data-id="${m.id}">Apri questa riunione ›</button></div></div>`;
   }
   app.innerHTML = `<div class="page alltasks">
     <div class="athero">
-      <div class="row"><button class="iconbtn" data-act="home" aria-label="Back">${ICON.back}</button></div>
-      <div class="atcount"><big>${open}</big><span>open task${open === 1 ? '' : 's'}<small>${[nMeet ? `from ${nMeet} meeting${nMeet === 1 ? '' : 's'}` : '', done ? `${done} done` : ''].filter(Boolean).join(' · ')}</small></span></div>
+      <div class="row"><button class="iconbtn" data-act="home" aria-label="Indietro">${ICON.back}</button></div>
+      <div class="atcount"><big>${open}</big><span>${open === 1 ? 'attività aperta' : 'attività aperte'}<small>${[nMeet ? `da ${nMeet} ${nMeet === 1 ? 'riunione' : 'riunioni'}` : '', done ? `${done} fatte` : ''].filter(Boolean).join(' · ')}</small></span></div>
       ${viewSwitch(v)}
     </div>
-    ${body || `<p class="dim center" style="margin-top:40px">${done ? 'Everything is done.' : 'No tasks yet. They appear here once a meeting has a to-do list.'}</p>`}
-    ${open ? `<button class="primary wide" data-act="multiprompt">Ask Claude to do several tasks</button>` : ''}
-    ${done ? `<button class="wide" data-act="showdone">${S.showDone ? 'Hide done tasks' : `Show ${done} done task${done === 1 ? '' : 's'}`}</button>` : ''}</div>`;
+    ${body || `<p class="dim center" style="margin-top:40px">${done ? 'Tutto fatto.' : 'Ancora nessuna attività. Compaiono qui quando una riunione ha la sua lista.'}</p>`}
+    ${open ? `<button class="primary wide" data-act="multiprompt">Chiedi a Claude di fare più attività</button>` : ''}
+    ${done ? `<button class="wide" data-act="showdone">${S.showDone ? 'Nascondi le attività fatte' : `Mostra ${done} ${done === 1 ? 'attività fatta' : 'attività fatte'}`}</button>` : ''}</div>`;
   hydrate();
 }
 
@@ -547,14 +547,14 @@ function renderMeeting() {
   const m = S.m;
   if (S.tab === 'record' && !S.rec && !m.samples && !(m.segments || []).length) return renderPrep(m);
   const nT = (m.tasks || []).filter((t) => !t.done).length;
-  const tabs = [['record', 'Record'], ['transcript', 'Transcript'], ['slides', 'Slides'], ['tasks', 'Tasks' + (nT ? `<span class="badge">${nT}</span>` : '')]];
+  const tabs = [['record', 'Registra'], ['transcript', 'Testo'], ['slides', 'Documenti'], ['tasks', 'Attività' + (nT ? `<span class="badge">${nT}</span>` : '')]];
   const body = { record: tabRecord, transcript: tabTranscript, slides: tabSlides, tasks: tabTasks }[S.tab]();
   const ids = spkIds(m);
   const sub = [new Date(m.createdAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }), ids.length ? ids.map((i) => spkName(m, i)).join(', ') : ''].filter(Boolean).join(' · ');
   app.innerHTML = `<div class="page"><div class="top">
       <div class="row"><button class="iconbtn" data-act="home" aria-label="Back" ${S.rec ? 'disabled' : ''}>${ICON.back}</button>
         <div class="ttl" data-act="rename"><b>${esc(m.title)}</b><span>${esc(sub)}</span></div>
-        <button class="iconbtn" data-act="menu" aria-label="More">${ICON.more}</button></div>
+        <button class="iconbtn" data-act="menu" aria-label="Altro">${ICON.more}</button></div>
       <div class="tabs">${tabs.map(([k, l]) => `<button class="${S.tab === k ? 'on' : ''}" data-act="tab" data-tab="${k}">${l}</button>`).join('')}</div>
     </div>${body}</div>`;
   hydrate();
@@ -563,38 +563,38 @@ function renderMeeting() {
 }
 
 // "Get ready" page for a meeting that has not been recorded yet (design option 2: blue header).
-const FOCUS = ['Slide feedback', 'Decisions', 'Follow-ups', 'Numbers to check'];
+const FOCUS = ['Decisioni', 'Documenti da raccogliere', 'Scadenze', 'Cifre da verificare'];
 function renderPrep(m) {
   const deck = hasDeck(m), photos = deck && m.slides[0]?.source === 'prephoto';
   const att = m.attendees || [];
   const others = (S.voices || []).filter((v) => !v.me);
-  const whenTxt = m.when ? new Date(m.when).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Set a date';
+  const whenTxt = m.when ? new Date(m.when).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Scegli la data';
   const col = (n) => { let h = 0; for (const c of n) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 6; };
   app.innerHTML = `<div class="page prep">
     <div class="prephead">
-      <div class="row"><button class="iconbtn" data-act="home" aria-label="Back">${ICON.back}</button><span class="grow"></span>
-        <label class="when">${ICON.cal}<span>${esc(whenTxt)}</span><input type="datetime-local" data-field="when" value="${esc(m.when || '')}" aria-label="When is the meeting"></label>
-        <button class="iconbtn" data-act="menu" aria-label="More">${ICON.more}</button></div>
-      <div class="eyebrow">${m.planned ? 'Upcoming meeting' : 'New meeting'}</div>
-      <textarea class="ptitle" data-field="title" rows="1" placeholder="Meeting name" aria-label="Meeting name">${esc(m.title === 'Upcoming meeting' && !m.titleManual ? '' : m.title)}</textarea>
-      <div class="about"><label for="pabout">What it's about</label>
-        <textarea id="pabout" data-field="about" rows="3" placeholder="A sentence or two: the goal, the deck, what you need from it. Claude reads this when it writes your to-do list.">${esc(m.about || '')}</textarea></div>
+      <div class="row"><button class="iconbtn" data-act="home" aria-label="Indietro">${ICON.back}</button><span class="grow"></span>
+        <label class="when">${ICON.cal}<span>${esc(whenTxt)}</span><input type="datetime-local" data-field="when" value="${esc(m.when || '')}" aria-label="Quando è la riunione"></label>
+        <button class="iconbtn" data-act="menu" aria-label="Altro">${ICON.more}</button></div>
+      <div class="eyebrow">${m.planned ? 'Prossima riunione' : 'Nuova riunione'}</div>
+      <textarea class="ptitle" data-field="title" rows="1" placeholder="Nome della riunione" aria-label="Nome della riunione">${esc(/^(Upcoming meeting|Prossima riunione)$/.test(m.title) && !m.titleManual ? '' : m.title)}</textarea>
+      <div class="about"><label for="pabout">Di cosa si tratta</label>
+        <textarea id="pabout" data-field="about" rows="3" placeholder="Una o due frasi: la pratica, le parti, cosa serve. Claude lo legge quando scrive la lista delle attività.">${esc(m.about || '')}</textarea></div>
       <div class="focus">${FOCUS.map((f) => `<button class="${(m.focus || []).includes(f) ? 'on' : ''}" data-act="focus" data-f="${f}">${f}</button>`).join('')}</div>
     </div>
     <div class="preprows">
       <div class="prow" id="prep-people">
         <div class="row"><span class="avs">${att.length ? att.slice(0, 4).map((a) => `<span class="av c${col(a.name)}">${esc(initials(a.name))}</span>`).join('') : `<span class="pico">${ICON.people}</span>`}</span>
-          <span class="grow"><b>${att.length ? `${att.length} ${att.length === 1 ? 'person' : 'people'}` : "Who's coming"}</b><span class="small dim">${att.length ? esc(att.map((a) => a.name).join(', ')) : 'Optional. Helps recognise voices and names in the to-do list'}</span></span></div>
+          <span class="grow"><b>${att.length ? `${att.length} ${att.length === 1 ? 'persona' : 'persone'}` : 'Chi partecipa'}</b><span class="small dim">${att.length ? esc(att.map((a) => a.name).join(', ')) : 'Facoltativo. Aiuta a riconoscere voci e nomi nella lista'}</span></span></div>
         <div class="chips">${others.map((v) => `<button class="${att.some((a) => a.voiceId === v.id) ? 'on' : ''}" data-act="attvoice" data-id="${v.id}">${esc(v.name)}</button>`).join('')}${att.filter((a) => !a.voiceId).map((a) => `<button class="on" data-act="attdel" data-name="${esc(a.name)}">${esc(a.name)} ✕</button>`).join('')}</div>
-        <div class="row"><input type="text" id="attname" placeholder="Add a name" autocomplete="off"><button data-act="attadd">Add</button></div>
+        <div class="row"><input type="text" id="attname" placeholder="Aggiungi un nome" autocomplete="off"><button data-act="attadd">Aggiungi</button></div>
       </div>
       <div class="prow" id="prep-slides">
-        <div class="row"><span class="pico">${ICON.doc}</span><span class="grow"><b>${deck && !photos ? esc(m.deckName) : 'Deck'}</b><span class="small dim">${deck && !photos ? `${m.slides.length} slides loaded` : 'PDF works best, PPTX is text only'}</span></span><button class="link" data-act="deck">${deck && !photos ? 'Change' : 'Load'}</button></div>
-        <div class="row"><span class="pico dash">${ICON.cam}</span><span class="grow"><b>Slide photos</b><span class="small dim">${photos ? `${m.slides.length} photo${m.slides.length === 1 ? '' : 's'} taken` : 'Optional, or snap them during the meeting'}</span></span><button class="link" data-act="prephotos">Add</button></div>
+        <div class="row"><span class="pico">${ICON.doc}</span><span class="grow"><b>${deck && !photos ? esc(m.deckName) : 'Documento (PDF)'}</b><span class="small dim">${deck && !photos ? `${m.slides.length} pagine caricate` : 'Bozza d\'atto, statuto, visura… Il PDF funziona meglio'}</span></span><button class="link" data-act="deck">${deck && !photos ? 'Cambia' : 'Carica'}</button></div>
+        <div class="row"><span class="pico dash">${ICON.cam}</span><span class="grow"><b>Foto dei documenti</b><span class="small dim">${photos ? `${m.slides.length} ${m.slides.length === 1 ? 'foto scattata' : 'foto scattate'}` : 'Facoltative, o scattale durante la riunione'}</span></span><button class="link" data-act="prephotos">Aggiungi</button></div>
       </div>
-      <div class="prepmore"><button class="ghost" data-act="audiofile">Use an existing audio file</button><button class="ghost" data-act="sample">Try an 11-second sample</button></div>
+      <div class="prepmore"><button class="ghost" data-act="audiofile">Usa un file audio esistente</button><button class="ghost" data-act="sample">Prova con un esempio di 11 secondi</button></div>
     </div>
-    <div class="micdock"><button class="micbig" data-act="rec" aria-label="Start recording">${ICON.mic}</button>${m.planned ? '<button class="later" data-act="home">Save for later</button>' : ''}</div>
+    <div class="micdock"><button class="micbig" data-act="rec" aria-label="Inizia a registrare">${ICON.mic}</button>${m.planned ? '<button class="later" data-act="home">Salva per dopo</button>' : ''}</div>
   </div>`;
   hydrate();
   app.querySelectorAll('.prep textarea').forEach(grow);
@@ -604,19 +604,19 @@ let prepT;
 document.addEventListener('input', (e) => {
   const k = e.target.dataset?.field; if (!k || !S.m) return;
   const v = e.target.value;
-  if (k === 'title') { S.m.title = v.trim() || (S.m.planned ? 'Upcoming meeting' : S.m.title); S.m.titleManual = !!v.trim(); }
+  if (k === 'title') { S.m.title = v.trim() || (S.m.planned ? 'Prossima riunione' : S.m.title); S.m.titleManual = !!v.trim(); }
   else S.m[k] = v;
   if (e.target.tagName === 'TEXTAREA') grow(e.target);
-  if (k === 'when') { const s = e.target.parentNode.querySelector('span'); if (s) s.textContent = v ? new Date(v).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Set a date'; }
+  if (k === 'when') { const s = e.target.parentNode.querySelector('span'); if (s) s.textContent = v ? new Date(v).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Scegli la data'; }
   clearTimeout(prepT); prepT = setTimeout(save, 400);
 });
 
 function jobHtml() {
   const j = S.job; if (!j) return '';
-  const label = { download: 'Downloading speech model (first time only)', transcribe: 'Transcribing on your phone', speakers: 'Detecting speakers', voicemodel: 'Downloading voice model (first time only)', voices: 'Recognising saved voices', link: 'Linking slides' }[j.phase] || 'Working';
+  const label = { download: 'Scarico il modello vocale (solo la prima volta)', transcribe: 'Trascrivo sul telefono', speakers: 'Riconosco chi parla', voicemodel: 'Scarico il modello delle voci (solo la prima volta)', voices: 'Riconosco le voci salvate', link: 'Collego i documenti' }[j.phase] || 'Al lavoro';
   return `<div class="card" id="job"><b>${label}…</b><progress id="jobbar" value="${j.pct || 0}" max="1"></progress>
-    <p class="small dim"><span id="jobeta">${jobEta()}</span>Keep the app open and the screen on.</p>
-    <button class="wide" data-act="stopjob">Pause</button></div>`;
+    <p class="small dim"><span id="jobeta">${jobEta()}</span>Tieni l'app aperta e lo schermo acceso.</p>
+    <button class="wide" data-act="stopjob">Pausa</button></div>`;
 }
 // Between two real updates, keep the bar and the countdown moving at the measured speed.
 function jobNow() {
@@ -627,9 +627,9 @@ function jobNow() {
 }
 function jobEta() {
   const j = S.job; if (!j || j.phase !== 'transcribe') return '';
-  if (!j.eta) return 'Starting… ';
+  if (!j.eta) return 'Avvio… ';
   const n = jobNow();
-  return `${Math.floor(n.pct * 100)}% · about ${fmtTime(n.eta)} left (${j.rate.toFixed(1)}× real time). `;
+  return `${Math.floor(n.pct * 100)}% · circa ${fmtTime(n.eta)} rimanenti (${j.rate.toFixed(1)}× il tempo reale). `;
 }
 setInterval(() => {
   if (!S.job || S.job.phase !== 'transcribe') return;
@@ -647,65 +647,65 @@ function tabRecord() {
   const m = S.m, deck = hasDeck(m);
   if (S.rec) {
     return `<div class="stage"><span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
-        <div class="clock"><div class="timer" id="timer">${fmtTime(S.rec.seconds)}</div><div class="lbl">Recording</div></div></div>
+        <div class="clock"><div class="timer" id="timer">${fmtTime(S.rec.seconds)}</div><div class="lbl">In registrazione</div></div></div>
       <div class="meter"><i id="meter"></i></div>
       <div class="livesheet">
         <div id="recwarn"></div>
-        ${deck ? `<div class="card" style="margin-top:0"><p class="small dim center" style="margin-top:0">Slide on screen (optional)</p>
-          <div class="stepper"><button data-act="slide-" aria-label="Previous slide">−</button><b id="cur">${S.curSlide ? 'Slide ' + S.curSlide : 'Not set'}</b><button data-act="slide+" aria-label="Next slide">+</button></div></div>` : ''}
-        <h2 style="margin-top:4px">Slides snapped</h2>
-        <div id="snaps">${snapsHtml(m) || '<p class="small dim">None yet. Tap Snap slide when a new slide is on screen.</p>'}</div>
-        <p class="small dim center" style="margin-top:20px">${wake.supported ? 'The screen stays on while recording.' : ANDROID ? 'Set the screen timeout to the longest: this phone cannot keep the screen on automatically.' : 'Set Auto-Lock to Never: this iPhone cannot keep the screen on automatically.'} ${ANDROID ? 'Keep this app open and the screen on until you stop.' : 'Do not lock the phone or switch apps: iOS stops the microphone.'}</p>
+        ${deck ? `<div class="card" style="margin-top:0"><p class="small dim center" style="margin-top:0">Pagina di cui si parla (facoltativo)</p>
+          <div class="stepper"><button data-act="slide-" aria-label="Pagina precedente">−</button><b id="cur">${S.curSlide ? 'Pagina ' + S.curSlide : 'Nessuna'}</b><button data-act="slide+" aria-label="Pagina successiva">+</button></div></div>` : ''}
+        <h2 style="margin-top:4px">Documenti fotografati</h2>
+        <div id="snaps">${snapsHtml(m) || '<p class="small dim">Ancora nessuno. Tocca Foto documento quando si parla di un documento.</p>'}</div>
+        <p class="small dim center" style="margin-top:20px">${wake.supported ? 'Lo schermo resta acceso durante la registrazione.' : ANDROID ? 'Imposta lo spegnimento dello schermo al massimo: questo telefono non riesce a tenerlo acceso da solo.' : 'Imposta Blocco automatico su Mai: questo iPhone non riesce a tenere lo schermo acceso da solo.'} ${ANDROID ? 'Tieni l\'app aperta e lo schermo acceso fino alla fine.' : 'Non bloccare il telefono e non cambiare app: iOS ferma il microfono.'}</p>
       </div>
-      <div class="livebar"><button class="snapbtn" data-act="snap">Snap slide<span class="sq">${ICON.cam}</span></button><button class="stopbtn" data-act="stop" aria-label="Stop recording"><i></i></button></div>`;
+      <div class="livebar"><button class="snapbtn" data-act="snap">Foto documento<span class="sq">${ICON.cam}</span></button><button class="stopbtn" data-act="stop" aria-label="Ferma la registrazione"><i></i></button></div>`;
   }
   if (!m.samples) {
     return `<div class="stage"><span class="ring r1"></span><span class="ring r2"></span><span class="ring r3"></span>
-        <button class="recbtn" data-act="rec">${ICON.mic}Record</button></div>
-      <p class="center dim" style="margin-top:-6px">Tap to start recording.</p>
-      <div class="card" id="prep-people"><b>Who will be there?</b><p class="small dim">Optional. The app then looks for these people's voices, and uses their names in the to-do list.</p>
+        <button class="recbtn" data-act="rec">${ICON.mic}Registra</button></div>
+      <p class="center dim" style="margin-top:-6px">Tocca per iniziare a registrare.</p>
+      <div class="card" id="prep-people"><b>Chi ci sarà?</b><p class="small dim">Facoltativo. L'app cerca le voci di queste persone e usa i loro nomi nella lista.</p>
         <div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">${(S.voices || []).filter((v) => !v.me).map((v) => `<button class="${(m.attendees || []).some((a) => a.voiceId === v.id) ? 'primary' : ''}" data-act="attvoice" data-id="${v.id}">${esc(v.name)}</button>`).join('')}
           ${(m.attendees || []).filter((a) => !a.voiceId).map((a) => `<button class="primary" data-act="attdel" data-name="${esc(a.name)}">${esc(a.name)} ✕</button>`).join('')}</div>
-        <div class="row"><input type="text" id="attname" placeholder="Add a name" autocomplete="off"><button data-act="attadd">Add</button></div>
-        ${(S.voices || []).some((v) => !v.me) ? '' : '<p class="small dim">People whose voice you save later will show up here as buttons.</p>'}</div>
-      <div class="card" id="prep-slides"><b>Slides</b><p class="small dim">${deck ? `${esc(m.deckName)} · ${m.slides.length} slides loaded.` : 'Optional: load the deck now (PDF works best, PPTX is text only), or take photos of the slides beforehand. You can also just snap photos of the screen during the meeting, or add the deck later.'}</p>
-        <button class="wide" data-act="deck">${deck ? 'Replace deck' : 'Import deck (PDF / PPTX)'}</button>
-        <button class="wide" data-act="prephotos">${deck && m.slides[0]?.source === 'prephoto' ? 'Add more slide photos' : 'Take or choose photos of the slides'}</button></div>
-      <button class="ghost wide" data-act="audiofile">Use an existing audio file instead</button>
-      <button class="ghost wide" data-act="sample">Try it with an 11-second sample</button>`;
+        <div class="row"><input type="text" id="attname" placeholder="Aggiungi un nome" autocomplete="off"><button data-act="attadd">Aggiungi</button></div>
+        ${(S.voices || []).some((v) => !v.me) ? '' : '<p class="small dim">Le persone di cui salverai la voce compariranno qui come pulsanti.</p>'}</div>
+      <div class="card" id="prep-slides"><b>Documenti</b><p class="small dim">${deck ? `${esc(m.deckName)} · ${m.slides.length} pagine caricate.` : 'Facoltativo: carica ora un PDF (bozza d\'atto, statuto, visura) o fotografa i documenti prima. Puoi anche fotografarli durante la riunione, o aggiungerli dopo.'}</p>
+        <button class="wide" data-act="deck">${deck ? 'Sostituisci il documento' : 'Carica un documento (PDF / PPTX)'}</button>
+        <button class="wide" data-act="prephotos">${deck && m.slides[0]?.source === 'prephoto' ? 'Aggiungi altre foto' : 'Scatta o scegli foto dei documenti'}</button></div>
+      <button class="ghost wide" data-act="audiofile">Usa invece un file audio esistente</button>
+      <button class="ghost wide" data-act="sample">Prova con un esempio di 11 secondi</button>`;
   }
-  if (m.textOnly) return `<div class="card"><b>${m._audioMissing ? 'Audio on your other device' : 'Text only'}</b><p class="dim small">${m._audioMissing ? `This ${fmtTime(m.duration)} meeting came from Google Drive without its audio. The transcript, speakers, tasks and slides are all here.` : `The audio of this ${fmtTime(m.duration)} meeting was removed to save space. The transcript, speakers, tasks and slides are kept.`}</p>${snapsHtml(m)}
-      ${m._audioMissing ? `<button class="wide" data-act="syncaudio1">Download the audio from Google Drive</button>` : ''}
-      <button class="primary wide" data-act="tab" data-tab="transcript">Open transcript</button></div>
-    <button class="wide" data-act="addphotos">Add slide photos or screenshots</button>
-    ${!deck ? `<button class="wide" data-act="deck">Import deck (PDF / PPTX)</button>` : ''}`;
+  if (m.textOnly) return `<div class="card"><b>${m._audioMissing ? 'Audio sull\'altro dispositivo' : 'Solo testo'}</b><p class="dim small">${m._audioMissing ? `Questa riunione di ${fmtTime(m.duration)} è arrivata da Google Drive senza audio. Testo, persone, attività e documenti ci sono tutti.` : `L'audio di questa riunione di ${fmtTime(m.duration)} è stato eliminato per risparmiare spazio. Testo, persone, attività e documenti restano.`}</p>${snapsHtml(m)}
+      ${m._audioMissing ? `<button class="wide" data-act="syncaudio1">Scarica l'audio da Google Drive</button>` : ''}
+      <button class="primary wide" data-act="tab" data-tab="transcript">Apri il testo</button></div>
+    <button class="wide" data-act="addphotos">Aggiungi foto o screenshot di documenti</button>
+    ${!deck ? `<button class="wide" data-act="deck">Carica un documento (PDF / PPTX)</button>` : ''}`;
   const done = m.transcribedSamples >= m.samples;
   const started = (m.transcribedSamples || 0) > 0;
-  return `<div class="card"><b>Recording saved</b><p class="dim small">${fmtTime(m.duration)} of audio · ${(m.marks || []).filter((k) => k.img).length} slide photos${deck ? ` · deck with ${m.slides.length} slides` : ''}</p>${snapsHtml(m)}</div>
+  return `<div class="card"><b>Registrazione salvata</b><p class="dim small">${fmtTime(m.duration)} di audio · ${(m.marks || []).filter((k) => k.img).length} foto di documenti${deck ? ` · documento di ${m.slides.length} pagine` : ''}</p>${snapsHtml(m)}</div>
     ${S.job ? jobHtml() : done
-      ? `<div class="card"><b>Transcript ready${m.transcriptSource === 'voicememos' ? ' (from Voice Memos)' : m.transcriptSource === 'pasted' ? (m.approxTimes ? ' (pasted, times are approximate)' : ' (pasted)') : ''}</b><p class="dim small">${m.segments.length} lines · ${Object.keys(m.speakers || {}).length || 1} speakers detected${m.asrDevice ? ` · ran on ${m.asrDevice === 'webgpu' ? 'GPU' : (m.asrThreads || 1) + ' core' + ((m.asrThreads || 1) > 1 ? 's' : '')}` : ''}</p>
-          <button class="primary wide" data-act="tab" data-tab="tasks">Get the to-do list</button></div>`
-      : `<button class="primary wide" data-act="process">${started ? `Resume transcription (${Math.round((m.transcribedSamples / m.samples) * 100)}% done)` : 'Transcribe now'}</button>
-         <p class="small dim center">Runs on the phone, no internet needed after the first model download. Plug in for long meetings.</p>
-         <button class="wide" data-act="pastetranscript">Paste a transcript I already have</button>`}
-    ${m.lastError ? `<div class="warn">Last attempt failed: ${esc(m.lastError)}</div>` : ''}
-    ${S.job ? '' : `<button class="wide" data-act="addmore">Add more recording</button>`}
-    <button class="wide" data-act="addphotos">Add slide photos or screenshots</button>
-    ${!deck ? `<button class="wide" data-act="deck">Import deck (PDF / PPTX)</button>` : ''}`;
+      ? `<div class="card"><b>Testo pronto${m.transcriptSource === 'voicememos' ? ' (da Memo Vocali)' : m.transcriptSource === 'pasted' ? (m.approxTimes ? ' (incollato, orari approssimativi)' : ' (incollato)') : ''}</b><p class="dim small">${m.segments.length} righe · ${Object.keys(m.speakers || {}).length || 1} persone riconosciute${m.asrDevice ? ` · elaborato su ${m.asrDevice === 'webgpu' ? 'GPU' : (m.asrThreads || 1) + ' core'}` : ''}</p>
+          <button class="primary wide" data-act="tab" data-tab="tasks">Crea la lista delle attività</button></div>`
+      : `<button class="primary wide" data-act="process">${started ? `Riprendi la trascrizione (${Math.round((m.transcribedSamples / m.samples) * 100)}% fatto)` : 'Trascrivi ora'}</button>
+         <p class="small dim center">Funziona sul telefono, senza internet dopo il primo download del modello. Per riunioni lunghe collega il caricatore.</p>
+         <button class="wide" data-act="pastetranscript">Incolla un testo che ho già</button>`}
+    ${m.lastError ? `<div class="warn">L'ultimo tentativo non è riuscito: ${esc(m.lastError)}</div>` : ''}
+    ${S.job ? '' : `<button class="wide" data-act="addmore">Aggiungi altra registrazione</button>`}
+    <button class="wide" data-act="addphotos">Aggiungi foto o screenshot di documenti</button>
+    ${!deck ? `<button class="wide" data-act="deck">Carica un documento (PDF / PPTX)</button>` : ''}`;
 }
 
-function slideChip(s) { return `<button class="sl ${s.slide ? '' : 'none'}" data-act="segslide" data-id="${s.id}">${s.slide ? 'Slide ' + s.slide : '+ slide'}</button>`; }
+function slideChip(s) { return `<button class="sl ${s.slide ? '' : 'none'}" data-act="segslide" data-id="${s.id}">${s.slide ? 'Doc. ' + s.slide : '+ doc.'}</button>`; }
 
 function tabTranscript() {
   const m = S.m, segs = m.segments || [];
-  if (!segs.length) return `<p class="dim center" style="margin-top:40px">${m.samples ? 'Not transcribed yet. Go to Record and tap Transcribe.' : 'Record the meeting first.'}</p>${S.job ? jobHtml() : ''}`;
+  if (!segs.length) return `<p class="dim center" style="margin-top:40px">${m.samples ? 'Non ancora trascritta. Vai su Registra e tocca Trascrivi.' : 'Prima registra la riunione.'}</p>${S.job ? jobHtml() : ''}`;
   const slides = getSlides(m), tasks = (m.tasks || []).filter((t) => t.t !== null && t.t !== undefined);
   let prevSlide = null, prevSpk = null, prevEnd = -1;
   const out = segs.map((s, i) => {
     let h = '';
     if (s.slide && s.slide !== prevSlide) {
       const sl = slides.find((x) => x.n === s.slide);
-      h += `<button class="slidecard" data-act="viewslide" data-n="${s.slide}">${sl && sl.img ? `<img data-blob="${sl.img}" alt="">` : `<div class="ph">${sl ? esc((sl.text || '').slice(0, 160)) : ''}</div>`}Slide ${s.slide}${sl && sl.source !== 'photo' && sl.title ? ' · ' + esc(sl.title) : ''}</button>`;
+      h += `<button class="slidecard" data-act="viewslide" data-n="${s.slide}">${sl && sl.img ? `<img data-blob="${sl.img}" alt="">` : `<div class="ph">${sl ? esc((sl.text || '').slice(0, 160)) : ''}</div>`}Documento ${s.slide}${sl && sl.source !== 'photo' && sl.title ? ' · ' + esc(sl.title) : ''}</button>`;
       prevSpk = null;
     }
     prevSlide = s.slide || prevSlide;
@@ -714,13 +714,13 @@ function tabTranscript() {
     const next = segs[i + 1] ? segs[i + 1].start : Infinity;
     const mine = tasks.filter((t) => t.t >= s.start - 0.5 && t.t < next - 0.5);
     h += `<div class="seg c${s.spk % 6}${cont ? ' cont' : ''}${m.meSpk === s.spk ? ' me' : ''}" data-id="${s.id}">${avatar(m, s.spk)}<div class="bw">
-      <div class="meta">${cont ? `<button class="who chg" data-act="segspk" data-id="${s.id}" aria-label="Change speaker">⇄</button>·` : `<button class="who" data-act="segspk" data-id="${s.id}">${esc(spkName(m, s.spk))}</button>·`}
+      <div class="meta">${cont ? `<button class="who chg" data-act="segspk" data-id="${s.id}" aria-label="Cambia persona">⇄</button>·` : `<button class="who" data-act="segspk" data-id="${s.id}">${esc(spkName(m, s.spk))}</button>·`}
         <button class="t" data-act="jump" data-t="${s.start}">${fmtTime(s.start)}</button>·${slideChip(s)}</div>
       <div class="bub" data-act="jump" data-t="${s.start}">${esc(s.text)}</div>
       ${mine.map((t) => `<button class="taskchip" data-act="tab" data-tab="tasks"><i>✓</i>${esc(t.text)}</button>`).join('')}</div></div>`;
     return h;
   }).join('');
-  return `${S.job ? jobHtml() : ''}<p class="small dim">Tap a bubble to play from there. Tap a name to rename or fix the speaker, or the slide tag to correct it.</p>` + out;
+  return `${S.job ? jobHtml() : ''}<p class="small dim">Tocca un fumetto per ascoltare da lì. Tocca un nome per rinominare o correggere chi parla, o l'etichetta del documento per correggerla.</p>` + out;
 }
 
 function slideThumb(s, cls = '') {
@@ -731,44 +731,44 @@ function tabSlides() {
   const m = S.m, slides = getSlides(m), deck = hasDeck(m);
   const photos = (m.marks || []).filter((k) => k.img);
   const nTasks = (n) => (m.tasks || []).filter((t) => t.slide === n).length;
-  if (!slides.length) return `<div class="slempty"><h3>Add the slides</h3><p class="small dim">Comments are matched to the slide on screen at that moment.</p>
-    <div class="sltiles"><button class="sltile blue" data-act="deck"><span class="pai">${MI.doc}</span><span><b>Import the deck</b><small>PDF or PowerPoint</small></span></button>
-    ${S.rec ? '' : `<button class="sltile" data-act="${m.samples ? 'addphotos' : 'deck'}"><span class="pai">${MI.cam}</span><span><b>Photos or screenshots</b><small>${m.samples ? 'Placed by the time they were taken' : 'Snap slides while recording'}</small></span></button>`}</div>
-    <p class="small dim slnote">The deck button also lets you paste a deck you copied from a message.</p></div>`;
-  let h = `<button class="wide" data-act="deck">${deck ? 'Replace deck' : 'Import deck (PDF / PPTX)'}</button>
-    ${m.samples && !S.rec ? `<button class="wide" data-act="addphotos">Add slide photos or screenshots</button>` : ''}`;
-  if (deck) h += `<p class="small dim">${esc(m.deckName)} · ${slides.length} slides${slides[0].source === 'pptx' ? ' · PowerPoint files show text only; export to PDF to see the slides' : ''}</p>`;
-  if (!slides.length) return h + `<p class="dim center" style="margin-top:30px">No slides yet. Import the deck, or snap photos of the screen while recording.</p>`;
+  if (!slides.length) return `<div class="slempty"><h3>Aggiungi i documenti</h3><p class="small dim">Ogni passaggio della riunione viene collegato al documento di cui si parlava in quel momento.</p>
+    <div class="sltiles"><button class="sltile blue" data-act="deck"><span class="pai">${MI.doc}</span><span><b>Carica un PDF</b><small>Bozza d'atto, statuto, visura</small></span></button>
+    ${S.rec ? '' : `<button class="sltile" data-act="${m.samples ? 'addphotos' : 'deck'}"><span class="pai">${MI.cam}</span><span><b>Foto o screenshot</b><small>${m.samples ? 'Messe in ordine di orario' : 'Fotografa i documenti durante la registrazione'}</small></span></button>`}</div>
+    <p class="small dim slnote">Il pulsante del documento permette anche di incollare un file copiato da un messaggio.</p></div>`;
+  let h = `<button class="wide" data-act="deck">${deck ? 'Sostituisci il documento' : 'Carica un documento (PDF / PPTX)'}</button>
+    ${m.samples && !S.rec ? `<button class="wide" data-act="addphotos">Aggiungi foto o screenshot di documenti</button>` : ''}`;
+  if (deck) h += `<p class="small dim">${esc(m.deckName)} · ${slides.length} pagine${slides[0].source === 'pptx' ? ' · dei file PowerPoint si vede solo il testo; esporta in PDF per vedere le pagine' : ''}</p>`;
+  if (!slides.length) return h + `<p class="dim center" style="margin-top:30px">Ancora nessun documento. Carica un PDF o fotografa i documenti durante la registrazione.</p>`;
   if (deck && photos.length) {
-    h += `<h2>Photos from the meeting</h2><p class="small dim">Tap a photo to say which slide it shows. That anchors the transcript to the right slide.</p><div class="snaps">${photos.map((k) => `<div class="snap" data-act="viewsnap" data-t="${k.t}"><img data-blob="${k.img}" alt=""><span>${fmtTime(k.t)} · ${k.slide ? 'S' + k.slide : '?'}</span></div>`).join('')}</div><h2>Deck</h2>`;
+    h += `<h2>Foto dalla riunione</h2><p class="small dim">Tocca una foto per dire quale pagina mostra. Così il testo si collega alla pagina giusta.</p><div class="snaps">${photos.map((k) => `<div class="snap" data-act="viewsnap" data-t="${k.t}"><img data-blob="${k.img}" alt=""><span>${fmtTime(k.t)} · ${k.slide ? 'P' + k.slide : '?'}</span></div>`).join('')}</div><h2>Documento</h2>`;
   }
   h += `<div class="slidegrid">${slides.map((s) => {
     const first = deck ? m.slideFirst?.[s.n] : s.t;
     const nt = nTasks(s.n);
-    return `<button class="slide" data-act="viewslide" data-n="${s.n}">${slideThumb(s)}<div class="cap"><b>${s.n}. ${esc(s.title)}</b><span class="dim">${first !== undefined ? '▶ ' + fmtTime(first) : 'not discussed'}${nt ? ` · ${nt} task${nt > 1 ? 's' : ''}` : ''}</span></div></button>`;
+    return `<button class="slide" data-act="viewslide" data-n="${s.n}">${slideThumb(s)}<div class="cap"><b>${s.n}. ${esc(s.title)}</b><span class="dim">${first !== undefined ? '▶ ' + fmtTime(first) : 'non discusso'}${nt ? ` · ${nt} attività` : ''}</span></div></button>`;
   }).join('')}</div>`;
   return h;
 }
 
 function tabTasks() {
   const m = S.m;
-  if (!(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Transcribe the meeting first, then come back here.</p>`;
+  if (!(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Prima trascrivi la riunione, poi torna qui.</p>`;
   const has = (m.tasks || []).length > 0;
   const stepsHtml = `<div class="steps">
-    <div class="card"><b>Copy the meeting for Claude</b><p class="small dim">Copies the transcript, speakers and slide list with instructions.</p><button class="primary wide" data-act="copyprompt">Copy prompt</button></div>
-    <div class="card"><b>Paste it into Claude</b><p class="small dim">Open a new chat, paste, send. Then copy Claude's whole reply.</p><a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="wide">Open Claude</button></a></div>
-    <div class="card"><b>Paste Claude's reply here</b><textarea id="reply" placeholder="Paste Claude's reply"></textarea>
-      <div class="row"><button data-act="pastereply">Paste</button><button class="primary grow" data-act="parsereply">Create to-do list</button></div></div></div>`;
+    <div class="card"><b>Copia la riunione per Claude</b><p class="small dim">Copia il testo, le persone e l'elenco dei documenti con le istruzioni.</p><button class="primary wide" data-act="copyprompt">Copia il messaggio</button></div>
+    <div class="card"><b>Incollalo in Claude</b><p class="small dim">Apri una nuova chat, incolla, invia. Poi copia tutta la risposta di Claude.</p><a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="wide">Apri Claude</button></a></div>
+    <div class="card"><b>Incolla qui la risposta di Claude</b><textarea id="reply" placeholder="Incolla la risposta di Claude"></textarea>
+      <div class="row"><button data-act="pastereply">Incolla</button><button class="primary grow" data-act="parsereply">Crea la lista</button></div></div></div>`;
   if (!has) return stepsHtml;
   const slides = getSlides(m);
   const open = m.tasks.filter((t) => !t.done).length;
   // Same look as Open Tasks: one card, ordered by Time, Slide or Person (shared switch).
   const v = atViewNow(), isMe = meChecker(S.voices || []);
-  return `<div class="mtasks"><div class="mthead"><div class="atcount"><big>${open}</big><span>open of ${m.tasks.length}<small>Tap a slide to see it, a time to hear it</small></span></div>${viewSwitch(v)}</div>
+  return `<div class="mtasks"><div class="mthead"><div class="atcount"><big>${open}</big><span>aperte su ${m.tasks.length}<small>Tocca un documento per vederlo, un orario per ascoltarlo</small></span></div>${viewSwitch(v)}</div>
     <div class="atgroup">${taskInner(m, m.tasks, v, isMe, true)}</div></div>
-    <button class="primary wide" data-act="multiprompt">Ask Claude to do several tasks</button>
-    <button class="wide" data-act="copytasks">Copy to-do list as text</button>
-    <details><summary class="dim small" style="padding:10px 0">Redo the to-do list</summary>${stepsHtml}</details>`;
+    <button class="primary wide" data-act="multiprompt">Chiedi a Claude di fare più attività</button>
+    <button class="wide" data-act="copytasks">Copia la lista come testo</button>
+    <details><summary class="dim small" style="padding:10px 0">Rifai la lista</summary>${stepsHtml}</details>`;
 }
 
 // ---- recording ----------------------------------------------------------------
@@ -778,7 +778,7 @@ function tick() {
   if (t) fx.timer(t, fmtTime(S.rec.seconds));
   if (mt) mt.style.width = Math.min(100, S.rec.level * 160) + '%';
   if (w) {
-    const msg = S.rec.interrupted ? `<div class="warn">Recording is paused by ${ANDROID ? 'the phone' : 'iOS'} (call, lock or app switch). Tap anywhere to resume.</div>` : '';
+    const msg = S.rec.interrupted ? `<div class="warn">La registrazione è in pausa (chiamata, blocco schermo o cambio app). Tocca ovunque per riprendere.</div>` : '';
     if (w.innerHTML !== msg) w.innerHTML = msg;
   }
 }
@@ -792,12 +792,12 @@ async function dropOriginal(m) {
 async function startRec() {
   const m = S.m;
   m.chunkOffsets = m.chunkOffsets || []; m.samples = m.samples || 0; m.marks = m.marks || [];
-  if (m.textOnly) return toast('The audio of this meeting was removed. Start a new meeting instead.');
-  if (S.job) return toast('Wait for processing to finish first');
+  if (m.textOnly) return toast('L\'audio di questa riunione è stato eliminato. Inizia una nuova riunione.');
+  if (S.job) return toast('Aspetta che finisca l\'elaborazione');
   const more = m.samples > 0;
   if (more) { closeSheet(); unloadAudio(); }
   const rec = new Recorder(m, tick);
-  try { await rec.start(); } catch (e) { toast('Microphone not available: ' + e.message, 5000); return; }
+  try { await rec.start(); } catch (e) { toast('Microfono non disponibile: ' + e.message, 5000); return; }
   if (!m.recStartedAt) m.recStartedAt = Date.now();
   // each sitting remembers where it starts in the audio and on the clock (used to place photos by time)
   if (!(m.parts || []).length) m.parts = more ? [{ at: 0, wall: m.origAudio || m.fileCreated ? 0 : m.recStartedAt || 0 }] : [];
@@ -809,7 +809,7 @@ async function startRec() {
 }
 
 async function stopRec() {
-  if (!confirm('Stop recording?')) return;
+  if (!confirm('Fermare la registrazione?')) return;
   closeCamera();
   await S.rec.stop(); S.rec = null;
   S.m.status = 'recorded'; await save();
@@ -864,10 +864,10 @@ async function shrink(file) {
 }
 // Photos of the slides taken before the meeting: they become the deck (slide 1, 2, 3… in the order taken).
 async function prePhotos(m, files) {
-  toast(`Adding ${files.length} slide${files.length > 1 ? 's' : ''}…`, 60000);
+  toast(`Aggiungo ${files.length} ${files.length > 1 ? 'pagine' : 'pagina'}…`, 60000);
   const timed = []; for (const f of files) timed.push({ f, t: (await photoTime(f)).t });
   timed.sort((a, b) => a.t - b.t);
-  if (!(hasDeck(m) && m.slides[0]?.source === 'prephoto')) { m.slides = []; m.deckName = 'Photos taken before the meeting'; }
+  if (!(hasDeck(m) && m.slides[0]?.source === 'prephoto')) { m.slides = []; m.deckName = 'Foto scattate prima della riunione'; }
   let n = 0;
   for (const x of timed) {
     const blob = await shrink(x.f); if (!blob) continue;
@@ -876,14 +876,14 @@ async function prePhotos(m, files) {
     m.slides.push({ n: num, title: 'Slide ' + num, text: '', img: key, source: 'prephoto' }); n++;
   }
   await save(); render();
-  toast(n ? `${m.slides.length} slide photo${m.slides.length > 1 ? 's' : ''} ready` : 'Could not read those images', 3000);
+  toast(n ? `${m.slides.length} foto pronte` : 'Non riesco a leggere queste immagini', 3000);
 }
 // Photos or screenshots taken outside the app: placed on the recording by the time they were taken.
 $('#file-photos').onchange = async (e) => {
   const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
   const m = S.m; if (!m) return;
   if (!m.samples) return prePhotos(m, files);
-  toast(`Adding ${files.length} photo${files.length > 1 ? 's' : ''}…`, 60000);
+  toast(`Aggiungo ${files.length} foto…`, 60000);
   const info = []; for (const f of files) info.push(await photoTime(f));
   const place = placePhotos(m, info.map((x) => x.t));
   m.marks = m.marks || [];
@@ -905,9 +905,9 @@ $('#file-photos').onchange = async (e) => {
   await save();
   const outside = files.length - place.inside, guessed = info.filter((x) => x.src === 'file').length;
   closeSheet(); render();
-  if (!n) return toast('Could not read those images', 4000);
-  if (outside > 0 || guessed > 0) sheet(`<h2>${n} photo${n > 1 ? 's' : ''} added</h2><p class="small dim">${outside > 0 ? `${outside} of them ${outside > 1 ? 'were' : 'was'} not taken during this recording as far as the app can tell, so ${outside > 1 ? 'they sit' : 'it sits'} at the start or the end. ` : ''}${guessed > 0 ? `${guessed} had no capture time inside the file or its name, so the file date was used. ` : ''}To fix a photo, open the Slides tab, play the recording to the right moment, tap the photo and choose Move.</p><button class="primary wide" data-act="closesheet">OK</button>`);
-  else toast(`${n} photo${n > 1 ? 's' : ''} placed on the recording`, 3000);
+  if (!n) return toast('Non riesco a leggere queste immagini', 4000);
+  if (outside > 0 || guessed > 0) sheet(`<h2>${n} foto aggiunte</h2><p class="small dim">${outside > 0 ? `${outside} ${outside > 1 ? 'non sembrano scattate' : 'non sembra scattata'} durante questa registrazione, quindi ${outside > 1 ? 'stanno' : 'sta'} all'inizio o alla fine. ` : ''}${guessed > 0 ? `${guessed} senza orario di scatto nel file o nel nome: ho usato la data del file. ` : ''}Per spostare una foto, apri la scheda Documenti, porta la registrazione al momento giusto, tocca la foto e scegli Sposta.</p><button class="primary wide" data-act="closesheet">OK</button>`);
+  else toast(`${n} foto collocate sulla registrazione`, 3000);
 };
 $('#file-photo').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -916,7 +916,7 @@ $('#file-photo').onchange = async (e) => {
   const img = await createImageBitmap(f).catch(() => null);
   let blob = f;
   if (img) { const sc = Math.min(1, 1600 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = img.width * sc; c.height = img.height * sc; c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8)); }
-  await addPhoto(blob, t); toast('Photo saved at ' + fmtTime(t));
+  await addPhoto(blob, t); toast('Foto salvata a ' + fmtTime(t));
   try { if (S.rec && S.rec.ctx.state !== 'running') await S.rec.ctx.resume(); } catch {}
   render();
 };
@@ -935,7 +935,7 @@ function restoreSpeakers(m) {
     if (keep[s.id] !== undefined) { s.spk = keep[s.id]; continue; }
     if (map[s.spk] === undefined) { const v = votes[s.spk]; map[s.spk] = v ? +Object.keys(v).sort((a, b) => v[b] - v[a])[0] : next++; }
     s.spk = map[s.spk];
-    if (!names[s.spk]) names[s.spk] = 'Speaker ' + (s.spk + 1);
+    if (!names[s.spk]) names[s.spk] = 'Persona ' + (s.spk + 1);
   }
   m.speakers = names; delete m.keepSpk; delete m.keepNames; delete m.spkVecs;
 }
@@ -975,7 +975,7 @@ async function processMeeting() {
     }
   } catch (e) {
     console.error(e); m.lastError = job.stop ? null : e.message;
-    if (self.crossOriginIsolated && !job.stop && navigator.onLine !== false) m.lastError += '. If this keeps happening, go to Settings on the home screen and set Speed to Single-core.';
+    if (self.crossOriginIsolated && !job.stop && navigator.onLine !== false) m.lastError += '. Se succede ancora, vai in Impostazioni dalla schermata principale e disattiva Più core.';
     await db.putMeeting(m); resetWorker();
   }
   document.removeEventListener('visibilitychange', vis);
@@ -997,12 +997,12 @@ async function recognise(m, upd = () => {}) {
 }
 
 async function redoSpeakers(count) {
-  const m = S.m; m.speakerCount = count; closeSheet(); toast('Detecting speakers…', 60000);
+  const m = S.m; m.speakerCount = count; closeSheet(); toast('Riconosco chi parla…', 60000);
   m.segments.forEach((s) => delete s.spkManual);
   const keepNames = m.speakers; m.speakers = {};
   const n = await detectSpeakers(m, { count, neural: settings.neural });
   for (let i = 0; i < n; i++) if (keepNames[i] && !/^Speaker \d+$/.test(keepNames[i])) m.speakers[i] = keepNames[i];
-  await recognise(m, (st) => { if (st.phase === 'voicemodel') toast(`Downloading voice model… ${Math.round(st.pct * 100)}%`, 60000); });
+  await recognise(m, (st) => { if (st.phase === 'voicemodel') toast(`Scarico il modello delle voci… ${Math.round(st.pct * 100)}%`, 60000); });
   await save(); toast(`${n} speaker${n > 1 ? 's' : ''} found`); render();
 }
 
@@ -1035,26 +1035,26 @@ const actions = {
     const local = S.view === 'meeting' && S.m && S.m.id === el.dataset.mid;
     const m = local ? S.m : await db.getMeeting(el.dataset.mid), t = m && (m.tasks || []).find((x) => x.id == el.dataset.id); if (!t) return;
     const nSlides = getSlides(m).length;
-    sheet(`<h2>Edit task</h2>
+    sheet(`<h2>Modifica attività</h2>
       <textarea id="te-text" rows="4" style="width:100%">${esc(t.text)}</textarea>
-      <p class="small dim" style="margin-bottom:4px">Who should do it (leave empty for you)</p>
+      <p class="small dim" style="margin-bottom:4px">Chi deve farla (vuoto se sei tu)</p>
       <input type="text" id="te-owner" value="${esc(t.owner || '')}" autocomplete="off">
-      ${nSlides ? `<p class="small dim" style="margin-bottom:4px">Slide number (empty if it is not about a slide)</p><input type="number" id="te-slide" inputmode="numeric" min="1" max="${nSlides}" value="${t.slide || ''}">` : ''}
-      <button class="primary wide" data-act="tasksave" data-mid="${m.id}" data-id="${t.id}">Save</button>
-      <button class="wide danger" data-act="taskdel" data-mid="${m.id}" data-id="${t.id}">Delete task</button>
-      <button class="ghost wide" data-act="closesheet">Cancel</button>`);
+      ${nSlides ? `<p class="small dim" style="margin-bottom:4px">Numero del documento (vuoto se non riguarda un documento)</p><input type="number" id="te-slide" inputmode="numeric" min="1" max="${nSlides}" value="${t.slide || ''}">` : ''}
+      <button class="primary wide" data-act="tasksave" data-mid="${m.id}" data-id="${t.id}">Salva</button>
+      <button class="wide danger" data-act="taskdel" data-mid="${m.id}" data-id="${t.id}">Elimina attività</button>
+      <button class="ghost wide" data-act="closesheet">Annulla</button>`);
   },
   async tasksave(el) {
     const local = S.view === 'meeting' && S.m && S.m.id === el.dataset.mid;
     const m = local ? S.m : await db.getMeeting(el.dataset.mid), t = m && (m.tasks || []).find((x) => x.id == el.dataset.id); if (!t) return;
-    const text = $('#te-text').value.trim(); if (!text) return toast('The task needs some text');
+    const text = $('#te-text').value.trim(); if (!text) return toast('Scrivi il testo dell\'attività');
     t.text = text; t.owner = $('#te-owner').value.trim() || null;
     if ($('#te-slide')) { const n = parseInt($('#te-slide').value, 10); t.slide = Number.isFinite(n) && n >= 1 && n <= getSlides(m).length ? n : null; }
     t.edited = true;
     await db.putMeeting(m); closeSheet(); render();
   },
   async taskdel(el) {
-    if (!confirm('Delete this task?')) return;
+    if (!confirm('Eliminare questa attività?')) return;
     const local = S.view === 'meeting' && S.m && S.m.id === el.dataset.mid;
     const m = local ? S.m : await db.getMeeting(el.dataset.mid); if (!m) return;
     m.tasks = (m.tasks || []).filter((x) => x.id != el.dataset.id);
@@ -1069,107 +1069,107 @@ const actions = {
   async jumpin(el) { await actions.open(el, el.dataset.mid); S.tab = 'tasks'; render(); await jump(+el.dataset.t); },
   tab(el) { S.tab = el.dataset.tab; render(); window.scrollTo(0, 0); },
   rename() {
-    sheet(`<h2>Meeting name</h2><input type="text" id="nm" value="${esc(S.m.title)}"><button class="primary wide" data-act="rename2">Save</button>`);
+    sheet(`<h2>Nome della riunione</h2><input type="text" id="nm" value="${esc(S.m.title)}"><button class="primary wide" data-act="rename2">Salva</button>`);
   },
   async rename2() { const v = $('#nm').value.trim(); if (v) { S.m.title = v; S.m.titleManual = true; await save(); } closeSheet(); render(); },
   // What takes space on the phone, with a way to free it.
   async storage() {
-    sheet('<h2>Storage</h2><p class="small dim">Measuring…</p>');
+    sheet('<h2>Spazio</h2><p class="small dim">Misuro…</p>');
     const mb = (n) => (!n ? '0 MB' : n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
     const [models, ms, list] = [await listModels().catch(() => []), await meetingSizes().catch(() => ({ sizes: {}, orphans: { bytes: 0, keys: [] } })), await db.listMeetings()];
     S.orphans = ms.orphans.keys;
     const inUse = new Set([asrModel(settings)]); if (settings.voices || settings.neural) inUse.add('Xenova/wavlm-base-plus-sv');
-    const label = (id) => (id === 'Xenova/wavlm-base-plus-sv' ? 'Voice recognition model' : id === 'other' ? 'Other downloaded files' : 'Speech model: ' + id.split('/')[1].replace('whisper-', ''));
+    const label = (id) => (id === 'Xenova/wavlm-base-plus-sv' ? 'Modello riconoscimento voci' : id === 'other' ? 'Altri file scaricati' : 'Modello vocale: ' + id.split('/')[1].replace('whisper-', ''));
     const mTot = models.reduce((n, x) => n + x.bytes, 0);
     const rows = list.map((m) => { const z = ms.sizes[m.id] || { audio: 0, files: 0 }; return { m, n: z.audio + z.files }; }).sort((a, b) => b.n - a.n);
     const meetTot = rows.reduce((n, x) => n + x.n, 0);
     const unused = models.filter((x) => !inUse.has(x.id));
     const COL = ['#1F55D6', '#7C9DEB', '#6A4BC4', '#0E8A7C', '#5E6B0E', '#B5236B'];
-    const parts = models.map((x, i) => [label(x.id).replace('Speech model: ', 'Speech · '), x.bytes, COL[i % COL.length]]).concat(meetTot ? [['Meetings', meetTot, '#F7B32B']] : []);
+    const parts = models.map((x, i) => [label(x.id).replace('Modello vocale: ', 'Voce · '), x.bytes, COL[i % COL.length]]).concat(meetTot ? [['Riunioni', meetTot, '#F7B32B']] : []);
     const all = parts.reduce((n, x) => n + x[1], 0) + (ms.orphans.bytes || 0);
     const R = 62, C = 2 * Math.PI * R; let off = 0;
     const arcs = parts.map(([, v, c]) => { const l = all ? (C * v) / all : 0; const a = `<circle cx="80" cy="80" r="${R}" fill="none" stroke="${c}" stroke-width="18" stroke-dasharray="${Math.max(0, l - 3).toFixed(1)} ${C.toFixed(1)}" stroke-dashoffset="${(-off).toFixed(1)}" transform="rotate(-90 80 80)"/>`; off += l; return a; }).join('');
     const tot = mb(all).split(' ');
-    sheet(`<div class="menubody"><h2>Storage</h2>
-      <div class="stdonut"><span class="string"><svg width="160" height="160" viewBox="0 0 160 160" aria-hidden="true"><circle cx="80" cy="80" r="${R}" fill="none" stroke="#E9ECF2" stroke-width="18"/>${arcs}</svg><span><b>${tot[0]}</b><small>${tot[1] || ''} in total</small></span></span>
-        <div class="stleg">${parts.map(([n, v, c]) => `<span><i style="background:${c}"></i><span>${esc(n)}</span><b>${mb(v)}</b></span>`).join('') || '<span>Nothing stored yet</span>'}</div></div>
-      <div class="mgtitle">MODELS · DOWNLOADED AGAIN WHEN NEEDED</div>
-      <div class="mgroup">${models.length ? models.map((x, i) => `<div class="mrow"><span class="mic2" style="background:${COL[i % COL.length]}">${MI.wave}</span><span class="mtx"><b>${esc(label(x.id).replace('Speech model: ', 'Speech · '))}</b><small>${mb(x.bytes)}${inUse.has(x.id) ? ' · in use' : ''}</small></span><button class="stdel" data-act="modeldel" data-id="${esc(x.id)}" aria-label="Delete">${MI.bin}</button></div>`).join('') : '<div class="mrow"><span class="mtx"><small>None downloaded.</small></span></div>'}</div>
-      ${unused.length ? `<button class="vme" data-act="modeldel" data-id="${esc(unused.map((x) => x.id).join(','))}">Delete the ${unused.length} I am not using (${mb(unused.reduce((n, x) => n + x.bytes, 0))})</button>` : ''}
-      <div class="mgtitle">MEETINGS · ${mb(meetTot)}</div>
-      <div class="mgroup">${rows.length ? rows.slice(0, 30).map((x) => { const au = !x.m.textOnly && (ms.sizes[x.m.id]?.audio || 0) > 0; return `<div class="mrow" role="button" data-act="open" data-id="${x.m.id}"><span class="mic2 disk" style="background:#F7B32B">${MI.doc}</span><span class="mtx"><b>${esc(x.m.title)}</b><small>${x.m.textOnly ? 'Text only' : au ? 'With audio' : 'No audio'}</small></span><span class="mval">${mb(x.n)}</span>${au ? `<button class="stslim" data-act="slimask" data-id="${x.m.id}" aria-label="Remove audio">${MI.mute}Audio</button>` : '<span class="mchev">›</span>'}</div>`; }).join('') : '<div class="mrow"><span class="mtx"><small>No meetings yet.</small></span></div>'}</div>
-      ${ms.orphans.bytes > 1e5 ? `<button class="vme" data-act="orphandel">Clear ${mb(ms.orphans.bytes)} left over from deleted or interrupted imports</button>` : ''}
+    sheet(`<div class="menubody"><h2>Spazio</h2>
+      <div class="stdonut"><span class="string"><svg width="160" height="160" viewBox="0 0 160 160" aria-hidden="true"><circle cx="80" cy="80" r="${R}" fill="none" stroke="#E9ECF2" stroke-width="18"/>${arcs}</svg><span><b>${tot[0]}</b><small>${tot[1] || ''} in tutto</small></span></span>
+        <div class="stleg">${parts.map(([n, v, c]) => `<span><i style="background:${c}"></i><span>${esc(n)}</span><b>${mb(v)}</b></span>`).join('') || '<span>Ancora niente salvato</span>'}</div></div>
+      <div class="mgtitle">MODELLI · SI RISCARICANO QUANDO SERVONO</div>
+      <div class="mgroup">${models.length ? models.map((x, i) => `<div class="mrow"><span class="mic2" style="background:${COL[i % COL.length]}">${MI.wave}</span><span class="mtx"><b>${esc(label(x.id).replace('Modello vocale: ', 'Voce · '))}</b><small>${mb(x.bytes)}${inUse.has(x.id) ? ' · in uso' : ''}</small></span><button class="stdel" data-act="modeldel" data-id="${esc(x.id)}" aria-label="Elimina">${MI.bin}</button></div>`).join('') : '<div class="mrow"><span class="mtx"><small>Nessuno scaricato.</small></span></div>'}</div>
+      ${unused.length ? `<button class="vme" data-act="modeldel" data-id="${esc(unused.map((x) => x.id).join(','))}">Elimina i ${unused.length} che non uso (${mb(unused.reduce((n, x) => n + x.bytes, 0))})</button>` : ''}
+      <div class="mgtitle">RIUNIONI · ${mb(meetTot)}</div>
+      <div class="mgroup">${rows.length ? rows.slice(0, 30).map((x) => { const au = !x.m.textOnly && (ms.sizes[x.m.id]?.audio || 0) > 0; return `<div class="mrow" role="button" data-act="open" data-id="${x.m.id}"><span class="mic2 disk" style="background:#F7B32B">${MI.doc}</span><span class="mtx"><b>${esc(x.m.title)}</b><small>${x.m.textOnly ? 'Solo testo' : au ? 'Con audio' : 'Senza audio'}</small></span><span class="mval">${mb(x.n)}</span>${au ? `<button class="stslim" data-act="slimask" data-id="${x.m.id}" aria-label="Elimina l'audio">${MI.mute}Audio</button>` : '<span class="mchev">›</span>'}</div>`; }).join('') : '<div class="mrow"><span class="mtx"><small>Ancora nessuna riunione.</small></span></div>'}</div>
+      ${ms.orphans.bytes > 1e5 ? `<button class="vme" data-act="orphandel">Libera ${mb(ms.orphans.bytes)} rimasti da importazioni eliminate o interrotte</button>` : ''}
       <p class="small dim mnote">Remove audio keeps the transcript, speakers, tasks, slides and photos, and deletes the recording for good. To delete a whole meeting, swipe it left on the Meetings list.</p></div>`);
   },
-  async modeldel(el) { await deleteModels(el.dataset.id.split(',')); resetWorker('stopped'); toast('Deleted'); actions.storage(); },
-  async orphandel() { await deleteOrphans(S.orphans || []); toast('Cleared'); actions.storage(); },
+  async modeldel(el) { await deleteModels(el.dataset.id.split(',')); resetWorker('stopped'); toast('Eliminato'); actions.storage(); },
+  async orphandel() { await deleteOrphans(S.orphans || []); toast('Liberato'); actions.storage(); },
   // Same as "Remove audio, keep text" in a meeting's menu, but straight from the Storage list.
   async slimask(el) {
     const m = await db.getMeeting(el.dataset.id); if (!m) return;
-    sheet(`<h2>Remove the audio of "${esc(m.title)}"?</h2>
-      <p class="small"><b>Kept:</b> the transcript, who said what, the to-do list, the slides and slide photos.</p>
-      <p class="small"><b>Gone for good:</b> the recording. No more playback, no tap-to-hear on a line or task, no transcribing or detecting speakers again, and no saving or checking voices from this meeting.</p>
-      <button class="wide danger" data-act="slimdo" data-id="${m.id}">Remove the audio</button>
-      <button class="wide" data-act="storage">Cancel</button>`);
+    sheet(`<h2>Eliminare l'audio di "${esc(m.title)}"?</h2>
+      <p class="small"><b>Resta:</b> il testo, chi ha detto cosa, la lista delle attività, i documenti e le foto.</p>
+      <p class="small"><b>Sparisce per sempre:</b> la registrazione. Niente più ascolto, niente tocco su una riga o un'attività per sentirla, niente nuova trascrizione o riconoscimento delle persone, e niente voci salvate o verificate da questa riunione.</p>
+      <button class="wide danger" data-act="slimdo" data-id="${m.id}">Elimina l'audio</button>
+      <button class="wide" data-act="storage">Annulla</button>`);
   },
   async slimdo(el) {
     const id = el.dataset.id, m = await db.getMeeting(id); if (!m) return;
-    if ((S.job && S.job.id === id) || (S.rec && S.m && S.m.id === id)) return toast('Wait for the recording or processing of that meeting to finish first');
+    if ((S.job && S.job.id === id) || (S.rec && S.m && S.m.id === id)) return toast('Aspetta che finisca la registrazione o l\'elaborazione di quella riunione');
     if (P.id === id) unloadAudio();
     await db.removeAudio(id);
     m.textOnly = true; delete m.origAudio; delete m.origBytes; await db.putMeeting(m);
     if (S.m && S.m.id === id) Object.assign(S.m, { textOnly: true }), delete S.m.origAudio, delete S.m.origBytes;
-    toast('Audio removed, text kept'); render(); actions.storage();
+    toast('Audio eliminato, testo conservato'); render(); actions.storage();
   },
   slim() {
-    sheet(`<h2>Remove audio, keep text?</h2>
-      <p class="small"><b>Kept:</b> the transcript, who said what, the to-do list, the slides and slide photos, and which slide each line belongs to.</p>
-      <p class="small"><b>Gone for good:</b> the recording. You can no longer play it, tap a line or a task to hear that moment, transcribe it again, re-run speaker detection, or save a voice from this meeting. Check the transcript and the speaker names first, because you cannot listen back to fix them later.</p>
-      <p class="small dim">Voices you already saved stay saved. But the Voices check uses clips from meetings that still have their audio, so check the voices from this meeting first if you want to.</p>
-      <p class="small dim">${ANDROID ? 'If the recording came from your recorder app, the original is still there unless you delete it.' : 'If the recording came from Voice Memos, the original is still in Voice Memos or Files unless you delete it there.'}</p>
-      <button class="wide danger" data-act="slim2">Remove the audio</button>
-      <button class="wide" data-act="closesheet">Cancel</button>`);
+    sheet(`<h2>Eliminare l'audio e tenere il testo?</h2>
+      <p class="small"><b>Resta:</b> il testo, chi ha detto cosa, la lista delle attività, i documenti e le foto, e a quale documento si riferisce ogni riga.</p>
+      <p class="small"><b>Sparisce per sempre:</b> la registrazione. Non potrai più ascoltarla, toccare una riga o un'attività per sentire quel momento, trascriverla di nuovo, rifare il riconoscimento delle persone o salvare una voce da questa riunione. Controlla prima il testo e i nomi, perché dopo non potrai riascoltare per correggerli.</p>
+      <p class="small dim">Le voci già salvate restano. Ma la verifica delle voci usa clip di riunioni che hanno ancora l'audio: se vuoi, verifica prima le voci di questa riunione.</p>
+      <p class="small dim">${ANDROID ? 'Se la registrazione viene dall\'app registratore, l\'originale resta lì finché non lo elimini.' : 'Se la registrazione viene da Memo Vocali, l\'originale resta in Memo Vocali o in File finché non lo elimini.'}</p>
+      <button class="wide danger" data-act="slim2">Elimina l'audio</button>
+      <button class="wide" data-act="closesheet">Annulla</button>`);
   },
   // ---- Google Drive sync ----
   syncsheet() { syncSheet(); },
   async syncstart() {
     const inp = $('#syncid');
-    if (inp) { const v = inp.value.trim(); if (!/\.apps\.googleusercontent\.com$/.test(v)) return toast('That does not look like a Google client ID. It ends in .apps.googleusercontent.com', 4000); setSync({ clientId: v }); }
-    if (S.rec || S.job) return toast('Wait for recording or processing to finish first');
+    if (inp) { const v = inp.value.trim(); if (!/\.apps\.googleusercontent\.com$/.test(v)) return toast('Non sembra un Google client ID. Finisce con .apps.googleusercontent.com', 4000); setSync({ clientId: v }); }
+    if (S.rec || S.job) return toast('Aspetta che finisca la registrazione o l\'elaborazione');
     setSync({ on: true }); signIn();
   },
   async syncnow() {
-    if (!syncState().signedIn) { if (S.rec || S.job) return toast('Wait for recording or processing to finish first'); const st = syncState(); return signIn({ silent: st.signedInOnce && !st.error }); }
+    if (!syncState().signedIn) { if (S.rec || S.job) return toast('Aspetta che finisca la registrazione o l\'elaborazione'); const st = syncState(); return signIn({ silent: st.signedInOnce && !st.error }); }
     try {
       const r = await syncNow({ progress: (p) => { const e = $('#syncprog'); if (e) e.textContent = `Syncing… ${Math.round(p * 100)}%`; } });
-      if (r) toast(r.up + r.down + r.deleted ? `Synced: ${r.up} sent, ${r.down} received${r.deleted ? `, ${r.deleted} deleted` : ''}` : 'Everything is up to date', 2500);
-    } catch (e) { console.error(e); if (!(e instanceof NeedSignInError)) toast('Sync failed: ' + e.message, 5000); }
+      if (r) toast(r.up + r.down + r.deleted ? `Sincronizzato: ${r.up} inviati, ${r.down} ricevuti${r.deleted ? `, ${r.deleted} eliminati` : ''}` : 'Tutto aggiornato', 2500);
+    } catch (e) { console.error(e); if (!(e instanceof NeedSignInError)) toast('Sincronizzazione non riuscita: ' + e.message, 5000); }
     if (!$('#sheet').hidden && $('#syncprog')) syncSheet();
   },
   syncaudio(el) { const on = el.type === 'checkbox' ? el.checked : el.value === '1'; setSync({ audio: on }); if (on && syncState().signedIn) actions.syncnow(); else syncSheet(); },
-  syncoff() { if (!confirm('Stop syncing on this device? Your meetings stay on this device and in Google Drive.')) return; setSync({ on: false }); syncSheet(); },
+  syncoff() { if (!confirm('Smettere di sincronizzare su questo dispositivo? Le riunioni restano qui e su Google Drive.')) return; setSync({ on: false }); syncSheet(); },
   async syncaudio1() {
-    if (!syncState().on) return toast('Turn on Google Drive sync first (Menu > Settings)');
+    if (!syncState().on) return toast('Prima attiva la sincronizzazione con Google Drive (Menu > Impostazioni)');
     if (!syncState().signedIn) return signIn();
-    toast('Downloading the audio…', 60000);
-    try { const ok = await fetchAudio(S.m.id); toast(ok ? 'Audio downloaded' : 'The audio is not in Google Drive yet. Turn on "Sync audio" on the device that recorded it', 5000); }
-    catch (e) { console.error(e); toast('Could not download the audio: ' + e.message, 5000); }
+    toast('Scarico l\'audio…', 60000);
+    try { const ok = await fetchAudio(S.m.id); toast(ok ? 'Audio scaricato' : 'L\'audio non è ancora su Google Drive. Apri l\'app sul dispositivo che l\'ha registrato e sincronizza', 5000); }
+    catch (e) { console.error(e); toast('Non sono riuscito a scaricare l\'audio: ' + e.message, 5000); }
   },
   async slim2() {
-    const m = S.m; if (S.job && S.job.id === m.id) return toast('Wait for processing to finish first');
+    const m = S.m; if (S.job && S.job.id === m.id) return toast('Aspetta che finisca l\'elaborazione');
     unloadAudio(); await db.removeAudio(m.id);
-    m.textOnly = true; delete m.origAudio; delete m.origBytes; await save(); closeSheet(); render(); toast('Audio removed, text kept');
+    m.textOnly = true; delete m.origAudio; delete m.origBytes; await save(); closeSheet(); render(); toast('Audio eliminato, testo conservato');
   },
   async voicecheck(el) {
     const v = (await db.listVoices()).find((x) => x.id === el.dataset.id); if (!v) return;
-    if (S.job) return toast('Wait for the current processing to finish');
+    if (S.job) return toast('Aspetta che finisca l\'elaborazione in corso');
     const items = await reviewClips(v);
-    if (!items.length) return sheet(`<h2>Nothing to check for ${esc(v.name)} yet</h2><p class="small dim">Clips come from meetings where the app named a speaker ${esc(v.name)}, or nearly did, and whose audio is still on this phone. Import or record a meeting with ${esc(v.name)} in it, then come back.</p><button class="primary wide" data-act="closesheet">OK</button>`);
+    if (!items.length) return sheet(`<h2>Ancora niente da verificare per ${esc(v.name)}</h2><p class="small dim">Le clip vengono da riunioni in cui l'app ha riconosciuto (o quasi) ${esc(v.name)} e che hanno ancora l'audio su questo telefono. Registra o importa una riunione con ${esc(v.name)}, poi torna qui.</p><button class="primary wide" data-act="closesheet">OK</button>`);
     audio.pause();
     S.vc = { v, items, i: 0, ans: [], url: null };
     await vcShow();
   },
-  vcplay() { vcAudio.currentTime = 0; vcAudio.play().catch(() => toast('Could not play this clip')); },
+  vcplay() { vcAudio.currentTime = 0; vcAudio.play().catch(() => toast('Non riesco a riprodurre questa clip')); },
   async vcans(el) {
     const c = S.vc; if (!c) return;
     vcAudio.pause();
@@ -1182,20 +1182,20 @@ const actions = {
     const list = await db.listMeetings();
     const aBytes = list.reduce((n, m) => n + (m.textOnly ? 0 : (m.samples || 0) * 2 + (m.origBytes || 0)), 0);
     const sz = aBytes >= 1e9 ? (aBytes / 1e9).toFixed(1) + ' GB' : Math.round(aBytes / 1e6) + ' MB';
-    sheet(`<div class="menubody"><div class="syhero"><span class="syc">${MI.box}</span></div><div class="sytitle"><b>Back up or restore</b><p>One file with your ${list.length} meeting${list.length === 1 ? '' : 's'}, tasks, slides, photos and saved voices. Save it to Files or iCloud Drive. Models are left out, they download again.</p></div>
-      <div class="mgroup">${pAct('backup2', 'box', 'Back up without audio', 'Small and quick. Restored meetings are text only')}
-      ${aBytes > 1e5 ? pAct('backup2', 'wave', `Back up with audio`, `About ${sz}. Keep the app open while it runs`, '', 'data-audio="1"') : ''}
-      ${pAct('restore', 'redo', 'Restore from a backup file')}</div>
-      <button class="sylink" data-act="closesheet">Close</button></div>`);
+    sheet(`<div class="menubody"><div class="syhero"><span class="syc">${MI.box}</span></div><div class="sytitle"><b>Backup e ripristino</b><p>Un solo file con ${list.length === 1 ? 'la tua riunione' : `le tue ${list.length} riunioni`}, attività, documenti, foto e voci salvate. Salvalo su Drive o nei file del telefono. I modelli restano fuori, si riscaricano.</p></div>
+      <div class="mgroup">${pAct('backup2', 'box', 'Backup senza audio', 'Piccolo e veloce. Le riunioni ripristinate sono solo testo')}
+      ${aBytes > 1e5 ? pAct('backup2', 'wave', `Backup con audio`, `Circa ${sz}. Tieni l'app aperta mentre lavora`, '', 'data-audio="1"') : ''}
+      ${pAct('restore', 'redo', 'Ripristina da un file di backup')}</div>
+      <button class="sylink" data-act="closesheet">Chiudi</button></div>`);
   },
   async backup2(el) {
-    if (S.job || S.rec) return toast('Wait for the recording or processing to finish first');
+    if (S.job || S.rec) return toast('Aspetta che finisca la registrazione o l\'elaborazione');
     const audioToo = !!el.dataset.audio;
-    sheet(`<h2>Making the backup</h2><p class="small dim" id="bkprog">Starting…</p>`);
+    sheet(`<h2>Preparo il backup</h2><p class="small dim" id="bkprog">Avvio…</p>`);
     try {
       await wake.on();
       const r = await makeBackup({ audio: audioToo }, (p) => { const e = $('#bkprog'); if (e) e.textContent = `${Math.round(p * 100)}%`; });
-      const d = new Date(), name = `meeting-notes-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}${audioToo ? '-with-audio' : ''}.zip`;
+      const d = new Date(), name = `notaio-backup-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}${audioToo ? '-con-audio' : ''}.zip`;
       S.backupFile = new File([r.blob], name, { type: 'application/zip' });
       const mb = S.backupFile.size >= 1e6 ? Math.round(S.backupFile.size / 1e6) + ' MB' : Math.max(1, Math.round(S.backupFile.size / 1e3)) + ' KB';
       sheet(`<h2>Backup ready</h2><p class="small">${r.meetings} meeting${r.meetings === 1 ? '' : 's'} and ${r.voices} saved voice${r.voices === 1 ? '' : 's'}, ${mb}.</p>
@@ -1219,7 +1219,7 @@ const actions = {
   },
   async restore2(el) {
     const f = S.restoreFile; if (!f) return;
-    if (S.job || S.rec) return toast('Wait for the recording or processing to finish first');
+    if (S.job || S.rec) return toast('Aspetta che finisca la registrazione o l\'elaborazione');
     sheet(`<h2>Restoring</h2><p class="small dim" id="bkprog">Starting…</p>`);
     try {
       await wake.on();
@@ -1705,7 +1705,7 @@ async function importDeckFile(f) {
 }
 // A second (third…) audio file for the same meeting, added after what is already there.
 async function appendFile(m, f) {
-  if (S.job) return toast('Wait for processing to finish first');
+  if (S.job) return toast('Aspetta che finisca l\'elaborazione');
   const before = m.samples, hadAll = (m.transcribedSamples || 0) >= before && (m.segments || []).length > 0;
   try {
     await wake.on(); unloadAudio();
