@@ -1,5 +1,5 @@
 // Offline support: app files are network-first (so updates arrive), libraries and CDN files cache-first.
-const V = 'ma-v61';
+const V = 'ma-v62';
 // Multi-core mode: serve the app with cross-origin isolation headers so WebAssembly threads are allowed.
 const COI = new URL(location.href).searchParams.get('coi') === '1';
 function iso(r) {
@@ -9,10 +9,23 @@ function iso(r) {
   return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
 }
 const SHELL = ['./', 'index.html', 'style.css', 'manifest.json', 'js/app.js', 'js/fx.js', 'js/scene.js', 'fx.css', 'js/db.js', 'js/recorder.js', 'js/audio-import.js', 'js/voices.js', 'js/photo-import.js', 'js/storage.js', 'js/backup.js', 'js/sync.js', 'js/title.js', 'js/transcript-import.js', 'media/awake.mp4', 'js/recorder-worklet.js', 'js/transcribe.js', 'js/asr-worker.js', 'js/speakers.js', 'js/slides.js', 'js/tasks.js', 'icons/icon-192.png', 'icons/icon-180.png', 'fonts/montserrat-latin.woff2', 'fonts/montserrat-latin-ext.woff2'];
+async function takeShare(req) {
+  try {
+    const fd = await req.formData();
+    const f = fd.getAll('audio').find((x) => x && x.size);
+    await caches.delete('ma-share'); const c = await caches.open('ma-share');
+    if (f) await c.put('file', new Response(f));
+    await c.put('meta', new Response(JSON.stringify({ name: f?.name || '', type: f?.type || '', title: fd.get('title') || '', text: fd.get('text') || '' })));
+  } catch (err) { console.warn('share', err); }
+  return Response.redirect(new URL('./?shared=1', self.registration.scope).href, 303);
+}
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
-self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('ma-') && k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('ma-') && k !== V && k !== 'ma-share').map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
-  const req = e.request; if (req.method !== 'GET') return;
+  const req = e.request;
+  // Android share sheet (manifest share_target): keep what was shared, then open the app, which picks it up.
+  if (req.method === 'POST' && new URL(req.url).pathname.endsWith('/share-target')) { e.respondWith(takeShare(req)); return; }
+  if (req.method !== 'GET') return;
   const url = new URL(req.url);
   const same = url.origin === location.origin;
   if (url.hostname === 'cdn.jsdelivr.net' || (same && url.pathname.includes('/vendor/'))) {
