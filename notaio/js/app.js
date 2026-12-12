@@ -158,7 +158,9 @@ async function ensureAudio2(silent) {
   $('#seek').max = m.duration;
   $('#seek').value = 0;
 }
-async function jump(t) {
+// end: stop by itself there (short clips when checking a doubtful word); any other jump plays on.
+async function jump(t, end = null) {
+  S.clipEnd = null;
   if (!S.m || !S.m.samples || S.rec) return;
   if (S.m._audioMissing) return toast('L\'audio è sull\'altro dispositivo. Apri il menu della riunione per scaricarlo da Google Drive', 4000);
   if (S.m.textOnly) return toast('L\'audio di questa riunione è stato eliminato');
@@ -166,8 +168,10 @@ async function jump(t) {
   if (P.id !== S.m.id) await ensureAudio();
   if (!S.m) return;
   audio.currentTime = Math.max(0, t);
+  S.clipEnd = end;
   try { await audio.play(); } catch { toast('Tocca ▶ per ascoltare'); }
 }
+audio.addEventListener('timeupdate', () => { if (S.clipEnd !== null && S.clipEnd !== undefined && audio.currentTime >= S.clipEnd) { S.clipEnd = null; audio.pause(); } });
 function unloadAudio() { audio.pause(); audio.removeAttribute('src'); audio.load(); if (P.url) URL.revokeObjectURL(P.url); P.url = null; P.id = null; }
 $('#pp').onclick = async () => { await ensureAudio(); audio.paused ? audio.play() : audio.pause(); };
 $('#back10').onclick = () => { audio.currentTime = Math.max(0, audio.currentTime - 10); };
@@ -829,20 +833,28 @@ function applyFix(m, map) {
 }
 // All doubtful words in transcript order, and the fix sheet for one of them (with "next" to step through them).
 function doubtList(m) { const L = []; for (const s of m.segments || []) [...s.text.matchAll(DOUBT)].forEach((_, k) => L.push({ id: s.id, k })); return L; }
-function openDoubt(id, k) {
+// Where in the audio a doubtful word probably is: its place in the line, spread over the line's time.
+function doubtClip(s, mm) {
+  const before = plain(s.text.slice(0, mm.index), false).length, all = Math.max(1, plain(s.text, false).length);
+  const end = s.end > s.start ? s.end : s.start + 5;
+  const tw = s.start + (end - s.start) * Math.min(1, (before + mm[1].length / 2) / all);
+  return [Math.max(0, Math.max(s.start - 0.5, tw - 2.2)), tw + 1.8];
+}
+function openDoubt(id, k, play = true) {
     const m = S.m, s = m.segments.find((x) => x.id === id); if (!s) return;
     const mm = [...s.text.matchAll(DOUBT)][k]; if (!mm) return;
     const L = doubtList(m), pos = L.findIndex((d) => d.id === id && d.k === k);
     document.querySelector(`.doubt[data-id="${id}"][data-k="${k}"]`)?.scrollIntoView({ block: 'center' });
-    jump(Math.max(0, s.start - 1));
+    const [c0, c1] = doubtClip(s, mm);
+    if (play) jump(c0, c1); else audio.pause();
     S.doubtAt = { id: s.id, k };
     const ctx = esc(plain(s.text.slice(0, mm.index), false)) + `<b class="doubt">${esc(mm[1])}</b>` + esc(plain(s.text.slice(mm.index + mm[0].length), false));
     sheet(`<h2>Da controllare <span class="dim small">${pos + 1} di ${L.length}</span></h2><p class="small dim">Claude non è sicuro della parte in rosso. Ascolta e correggi se serve.</p>
       <div class="wsquote">“${ctx}”<small>${fmtTime(s.start)} · ${esc(spkName(m, s.spk))}</small></div>
-      <button class="wide" data-act="jump" data-t="${Math.max(0, s.start - 1)}">▶ Riascolta</button>
+      <button class="wide" data-act="doubtclip" data-a="${c0}" data-b="${c1}">▶ ${play ? 'Riascolta' : 'Ascolta'} il pezzo</button>
       <label class="small dim" for="doubtfix">Testo giusto (l'audio si ferma quando scrivi)</label><input id="doubtfix" type="text" value="${esc(mm[1])}" autocomplete="off">
       <div class="row"><button data-act="doubtok">È giusto</button><button class="primary grow" data-act="doubtsave">Salva</button></div>
-      ${L.length > 1 ? `<button class="wide" data-act="doubtskip">Prossimo ›</button>` : ''}`);
+      ${L.length > 1 ? `<div class="row"><button class="grow" data-act="doubtskip" data-d="-1">‹ Precedente</button><button class="grow" data-act="doubtskip" data-d="1">Prossimo ›</button></div>` : ''}`);
 }
 // One copy, one paste: Claude corrects the text, then writes verbale, summary, critical points and to-dos.
 const isFixed = (m) => (m.segments || []).some((s) => s.raw !== undefined) || !!(m.dropped || []).length;
@@ -1555,12 +1567,25 @@ const actions = {
     if (!got.length) return toast('Non trovo la risposta di Claude. Copiala tutta e riprova.', 4500);
     await save(); closeSheet();
     const left = fixParts(m).length > 1 && !sec.dati ? 'Ora copia la parte successiva' : '';
+    // doubtful words come first: open the review straight away
+    if (fx && fx.nd) {
+      S.tab = 'transcript'; render(); window.scrollTo(0, 0);
+      const first = doubtList(m)[0];
+      setTimeout(() => openDoubt(first.id, first.k, false), 300);
+      toast(['Fatto: ' + got.join(', '), left, 'Ora controlla le parole incerte'].filter(Boolean).join('. '), 2200);
+      return;
+    }
     S.tab = sec.dati ? 'summary' : 'transcript'; render(); window.scrollTo(0, 0);
-    toast(['Fatto: ' + got.join(', '), left, fx && fx.nd ? fx.nd + (fx.nd === 1 ? ' punto da controllare' : ' punti da controllare') + ' nel Testo' : ''].filter(Boolean).join('. '), 5000);
+    toast(['Fatto: ' + got.join(', '), left].filter(Boolean).join('. '), 5000);
   },
   // ---- doubtful words: listen again, then confirm or correct; the correction reaches verbale, summary, to-dos ----
   doubt(el) { openDoubt(+el.dataset.id, +el.dataset.k); },
-  doubtskip() { audio.pause(); const L = doubtList(S.m), i = L.findIndex((d) => d.id === S.doubtAt?.id && d.k === S.doubtAt?.k); if (L.length) openDoubt(L[(i + 1) % L.length].id, L[(i + 1) % L.length].k); },
+  doubtskip(el) {
+    audio.pause();
+    const d = +(el?.dataset?.d || 1), L = doubtList(S.m), i = L.findIndex((x) => x.id === S.doubtAt?.id && x.k === S.doubtAt?.k);
+    if (!L.length) return; const j = (i + d + L.length) % L.length; openDoubt(L[j].id, L[j].k);
+  },
+  doubtclip(el) { jump(+el.dataset.a, +el.dataset.b); },
   doubtok() { audio.pause(); return actions.doubtsave(null, true); },
   async doubtsave(el, keep = false) {
     audio.pause();
