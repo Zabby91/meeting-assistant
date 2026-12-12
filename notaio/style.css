@@ -911,3 +911,38 @@ button.mtile.sel { box-shadow: inset 0 0 0 2px var(--acc-t); }
 .mwide .mcol button.mtile { min-height: 112px; padding: 13px 12px 12px; }
 .mwide .msec { padding-top: 64px; min-width: 0; }
 .mwide .msec > .msech { margin-top: 0; }
+/* ---- meeting page as a bento (2026-12-12, same layout as the main app) ---- */
+.nbento { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-auto-rows: 92px; gap: 10px; margin-top: 16px; }
+.nb { border-radius: 20px; padding: 14px; text-align: left; display: flex; flex-direction: column; gap: 6px; background: var(--panel); color: var(--txt); overflow: hidden; font-weight: 400; cursor: pointer; box-shadow: inset 0 0 0 1px transparent; }
+.nb b { font: 400 20px/1.1 var(--serif); }
+.nb small { font-size: 13.5px; color: var(--dim); line-height: 1.3; }
+.nb .red { color: #FF6B6B; }
+.nb .ic { color: var(--acc-t); display: flex; flex: none; }
+.nb .chev { color: var(--faint); display: flex; flex: none; }
+.nb.wait b, .nb.wait big { color: var(--faint); }
+.nb.sel { box-shadow: inset 0 0 0 2px var(--acc-t); }
+.nb.todo { grid-row: span 3; background: var(--acc); color: #fff; }
+.nb.todo b { font-size: 22px; }
+.nb.todo big { font: 400 50px/1 var(--serif); }
+.nb.todo small { color: rgba(255,255,255,.78); }
+.nb.todo.wait { background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc-line); }
+.nb.todo.wait big, .nb.todo.wait b { color: var(--dim); }
+.nb.todo .tl { margin-top: auto; display: flex; flex-direction: column; gap: 7px; }
+.nb.todo .tl span { display: flex; gap: 7px; font-size: 13px; line-height: 1.3; }
+.nb.todo .tl span::before { content: ''; width: 13px; height: 13px; border: 1.5px solid rgba(255,255,255,.8); border-radius: 4px; flex: none; margin-top: 1px; }
+.nb.verb { grid-row: span 2; background: var(--acc-soft); box-shadow: inset 0 0 0 1px var(--acc-line); }
+.nb.verb.wait { background: var(--panel); box-shadow: none; }
+.nb.verb.sel { box-shadow: inset 0 0 0 2px var(--acc-t); }
+.nb .vp { font: italic 400 14.5px/1.35 var(--serif); color: var(--dim); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.nb.rec { background: var(--txt); color: #141516; flex-direction: row; align-items: center; gap: 10px; }
+.nb.rec b { font: 600 17px/1.1 Raleway, system-ui, sans-serif; display: block; }
+.nb.rec small { color: #4A4C50; display: block; }
+.nb .bplay { width: 42px; height: 42px; border-radius: 50%; background: #141516; color: var(--txt); display: grid; place-items: center; flex: none; }
+.nb .bplay svg { width: 18px; height: 18px; }
+.nb.nrow { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 12px; }
+.nb.nrow .q { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nb.nrow .q small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nb.half { flex-direction: row; align-items: center; gap: 10px; }
+.nb.half > span:last-child { display: flex; flex-direction: column; min-width: 0; }
+.nb.half b { font-size: 18px; }
+.mwide .nbento { grid-auto-rows: 84px; }
