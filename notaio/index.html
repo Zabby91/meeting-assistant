@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<script>
+// This copy shares its web address with the main app, so keep its saved settings apart from the main app's.
+(function () { var P = 'notaio:', S = Storage.prototype, g = S.getItem, st = S.setItem, r = S.removeItem;
+  S.getItem = function (k) { return g.call(this, P + k); }; S.setItem = function (k, v) { return st.call(this, P + k, v); }; S.removeItem = function (k) { return r.call(this, P + k); }; })();
+</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Notaio</title>
+<meta name="theme-color" content="#FFFFFF">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Notaio">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="fx.css">
+</head>
+<body>
+<div id="app"></div>
+<div id="playerbar" hidden>
+  <button id="pp" aria-label="Play or pause">▶</button>
+  <button id="back10" aria-label="Back 10 seconds">−10</button>
+  <input id="seek" type="range" min="0" max="1" step="0.1" value="0">
+  <span id="ptime">00:00</span>
+  <button id="rate" aria-label="Playback speed">1×</button>
+  <audio id="audio" preload="metadata" playsinline></audio>
+</div>
+<div id="sheet" hidden><div id="sheet-bg"></div><div id="sheet-body"></div></div>
+<div id="camera" hidden>
+  <video id="camv" playsinline autoplay muted></video>
+  <div id="camflash"></div>
+  <div id="cambar">
+    <button id="camclose">Close</button>
+    <button id="camshot" aria-label="Take photo"></button>
+    <span id="camcount"></span>
+  </div>
+</div>
+<div id="toast" hidden></div>
+<input id="file-deck" type="file" accept=".pdf,.pptx,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden>
+<input id="file-audio" type="file" accept="audio/*,.m4a,.mp3,.wav,.mp4" hidden>
+<input id="file-photo" type="file" accept="image/*" capture="environment" hidden>
+<input id="file-photos" type="file" accept="image/*" multiple hidden>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

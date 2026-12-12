@@ -1,0 +1,224 @@
+// Task extraction by copy/paste: build a prompt for Claude, parse the reply back into tasks.
+import { getSlides, slideAt } from './slides.js';
+
+export function fmtTime(t) {
+  t = Math.max(0, Math.floor(t));
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+  return (h ? String(h).padStart(2, '0') + ':' : '') + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+}
+const fmtFull = (t) => { t = Math.max(0, Math.floor(t)); return [Math.floor(t / 3600), Math.floor((t % 3600) / 60), t % 60].map((v) => String(v).padStart(2, '0')).join(':'); };
+
+export function parseTime(v) {
+  if (typeof v === 'number') return v;
+  if (!v) return null;
+  const mm = String(v).match(/(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+  if (!mm) { const n = parseFloat(v); return isNaN(n) ? null : n; }
+  return mm[3] !== undefined ? +mm[1] * 3600 + +mm[2] * 60 + +mm[3] : +mm[1] * 60 + +mm[2];
+}
+
+export function buildPrompt(m) {
+  const slides = getSlides(m);
+  const L = [];
+  L.push('Below is the transcript of a meeting I recorded' + (m.title ? ` ("${m.title}")` : '') + '. Turn it into my to-do list.');
+  L.push('');
+  L.push('Most of the feedback in my meetings is about changing slides, so pay special attention to requests to change, add, remove, reorder or check something on a slide. Also include any other action items, decisions I need to follow up on, and things people asked me to send or verify.');
+  L.push('');
+  L.push('Each transcript line looks like: [hh:mm:ss] Speaker {slide N}: text. The {slide N} tag is the slide the app believes was on screen; it can be wrong or missing, so use what people actually say to decide which slide a task is about.');
+  L.push('');
+  L.push('Reply with ONLY a JSON object in a ```json code block, with no text before or after, shaped like this:');
+  L.push('{"title": "a short name for this meeting, 3 to 6 words, about its main topic", "tasks": [ ...one object per task... ]}');
+  L.push('');
+  L.push('Each task object:');
+  L.push('{"task": "clear instruction, starting with a verb", "slide": 7, "time": "00:12:34", "owner": "who should do it, or null", "requested_by": "speaker name or null", "quote": "a few words actually said"}');
+  L.push('');
+  L.push('Rules:');
+  L.push('- "time" must be copied exactly from the [hh:mm:ss] of the transcript line where the task is first raised.');
+  L.push('- "slide" is the slide number the task is about, or null if it is not about a slide.');
+  L.push('- One task per distinct change. Do not merge changes to different slides.');
+  L.push('- The transcript was made by automatic speech recognition, so fix obvious mis-hearings using the slide text.');
+  L.push('- Write the tasks and the title in the language of the meeting.');
+  L.push('- The title must come before the tasks in the JSON, and must not be a date or the word "meeting" alone.');
+  L.push('');
+  const people = [...new Set([...(m.attendees || []).map((a) => a.name), ...Object.values(m.speakers || {}).filter((n) => !/^speaker \d+$/i.test(n))])];
+  if (people.length) { L.push('People in the meeting: ' + people.join(', ') + '. Use these spellings for names.'); L.push(''); }
+  if ((m.about || '').trim()) { L.push('What this meeting is about, in my words before it started: ' + m.about.trim().replace(/\s+/g, ' ') + ' Use this to judge which requests matter and who they are for.'); L.push(''); }
+  if ((m.focus || []).length) { L.push('For this meeting, pay most attention to: ' + m.focus.join(', ').toLowerCase() + '.'); L.push(''); }
+  if (slides.length) {
+    L.push('=== SLIDES ===');
+    for (const s of slides) {
+      const body = (s.text || '').split('\n').filter((x) => x && x !== s.title).join(' | ').slice(0, 300);
+      L.push(`Slide ${s.n}: ${s.title}${body ? ' — ' + body : ''}`);
+    }
+    L.push('');
+  }
+  L.push('=== TRANSCRIPT ===');
+  let last = null;
+  for (const s of m.segments || []) {
+    const spk = (m.speakers && m.speakers[s.spk]) || 'Speaker ' + (s.spk + 1);
+    const tag = s.slide ? ` {slide ${s.slide}}` : '';
+    // merge consecutive lines of the same speaker and slide to keep the prompt short
+    if (last && last.spk === s.spk && last.slide === s.slide && s.start - last.t0 < 30) { L[L.length - 1] += ' ' + s.text; continue; }
+    L.push(`[${fmtFull(s.start)}] ${spk}${tag}: ${s.text}`);
+    last = { spk: s.spk, slide: s.slide, t0: s.start };
+  }
+  return L.join('\n');
+}
+
+export function parseReply(text, m) {
+  let items = null;
+  const clean = text.replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019]/g, "'");
+  for (const src of [text, clean]) {
+    const fence = src.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    const cands = [];
+    if (fence) cands.push(fence[1]);
+    const a = src.indexOf('['), b = src.lastIndexOf(']');
+    if (a >= 0 && b > a) cands.push(src.slice(a, b + 1));
+    for (const c of cands) {
+      try { const v = JSON.parse(c.trim().replace(/,\s*([\]}])/g, '$1')); if (Array.isArray(v)) { items = v; break; } if (v && Array.isArray(v.tasks)) { items = v.tasks; break; } } catch {}
+    }
+    if (items) break;
+  }
+  if (!items) {
+    // Fallback: plain lines such as "- [00:12:34] (slide 7) Change the title"
+    items = [];
+    for (const line of text.split('\n')) {
+      const s = line.replace(/^[\s\-*•\d.)]+/, '').trim();
+      if (s.length < 4) continue;
+      const tm = s.match(/\[?(\d{1,2}:\d{2}(?::\d{2})?)\]?/);
+      const sl = s.match(/slide\s*#?\s*(\d{1,3})/i);
+      if (!tm && !sl) continue;
+      items.push({ task: s.replace(/\[?\d{1,2}:\d{2}(?::\d{2})?\]?/, '').replace(/[({\[]\s*slide\s*#?\s*\d{1,3}\s*[)}\]]\s*[:\-–]?/i, '').replace(/^[\s:\-–|]+/, '').trim(), time: tm && tm[1], slide: sl && +sl[1] });
+    }
+  }
+  const out = [];
+  let id = (m.tasks || []).reduce((a, t) => Math.max(a, t.id), 0);
+  for (const it of items) {
+    if (!it || typeof it !== 'object') continue;
+    const txt = String(it.task || it.title || it.description || it.text || '').trim();
+    if (!txt) continue;
+    let t = parseTime(it.time ?? it.timestamp ?? it.t);
+    if (t !== null && m.duration) t = Math.min(t, m.duration);
+    let slide = it.slide;
+    if (typeof slide === 'string') { const n = slide.match(/\d+/); slide = n ? +n[0] : null; }
+    if (!Number.isFinite(slide) || slide < 1) slide = null;
+    if (slide === null && t !== null && /slide|pagina|chart|grafico|titolo|title/i.test(txt)) slide = slideAt(m, t);
+    const owner = it.owner && !/^(null|none|n\/a)$/i.test(it.owner) ? String(it.owner) : null;
+    const by = it.requested_by && !/^(null|none|n\/a)$/i.test(it.requested_by) ? String(it.requested_by) : null;
+    out.push({ id: ++id, text: txt, slide, t, owner, by, quote: it.quote ? String(it.quote) : null, done: false });
+  }
+  return out;
+}
+
+export function tasksAsText(m) {
+  const slides = getSlides(m);
+  const groups = groupTasks(m);
+  const L = [(m.title || 'Meeting') + ' — to-do'];
+  for (const g of groups) {
+    const s = slides.find((x) => x.n === g.slide);
+    L.push('', g.slide ? `Slide ${g.slide}${s && s.source !== 'photo' ? ': ' + s.title : ''}` : 'General');
+    for (const t of g.tasks) L.push(`${t.done ? '[x]' : '[ ]'} ${t.text}${t.owner ? ' (' + t.owner + ')' : ''}${t.t !== null ? ' @' + fmtTime(t.t) : ''}`);
+  }
+  return L.join('\n');
+}
+
+export function groupTasks(m) {
+  const by = new Map();
+  for (const t of m.tasks || []) { const k = t.slide || 0; if (!by.has(k)) by.set(k, []); by.get(k).push(t); }
+  const keys = [...by.keys()].sort((a, b) => (a === 0) - (b === 0) || a - b);
+  return keys.map((k) => ({ slide: k || null, tasks: by.get(k).sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9)) }));
+}
+
+// Prompt asking Claude to carry out one task from the list, after checking its understanding with me.
+const WORK_RULES = (many) => [
+  `1. First, tell me ${many ? 'briefly, task by task, what you understand each one to be' : 'in two or three sentences what you understand the task to be'} and what the finished result should look like.${many ? ' Say if some tasks belong together or depend on each other, and propose the order to do them in.' : ''}`,
+  '2. The files you need for this work (the deck, data, earlier versions, reference files) are either in the FOR CLAUDE folder or attached to this message. Check both. Tell me which files you found and will use. If something you need is in neither place, say exactly what is missing and ask me for it instead of working around it.',
+  `3. VERY IMPORTANT: ask me questions before doing any of the work. If anything is unclear, or could even potentially be unclear or read in more than one way, ask. Use what you know about this kind of task and the context above: for example the exact wording or numbers wanted, the audience, the source data, the format, the deadline, or which file or slide is meant. ${many ? 'Group the questions by task number, keep' : 'Number the questions, keep'} them specific, and it is better to ask one question too many than to guess.`,
+  '4. Wait for my answers. Do not guess and do not start until I have replied.',
+  `5. Then do the ${many ? 'tasks one at a time, in the agreed order, and give me for each a result I can use directly. Label each result with its task number' : 'task and give me a result I can use directly'}. List any assumptions you still had to make.`,
+  '',
+  'About slide numbers: the slide number attached to a task may be wrong. I mark slides on my phone while talking, so the number can lag behind or be off. Do not trust it blindly. Read the slides in the deck and the transcript, and work out from what was actually said which slide needs to change. It is probably the slide mentioned or one close to it, but it might not be. Tell me in step 1 which slide you believe each task is about and why, and if you cannot tell with confidence, ask me.',
+  '',
+  'Rules for changing a deck or presentation:',
+  '- Never overwrite the original file. Create a new version of the deck (same name with a clear version suffix, for example "v2") and save it in the FOR CLAUDE folder (also when the original was attached to this message).',
+  '- On every slide you change, write in that slide\'s speaker notes what you changed, with three asterisks before and after the description, like this: *** Changed the EMEA revenue figure from 12.4m to 13.1m ***. I search for the asterisks to find these notes and delete them afterwards, so use them only for this.',
+  '- Tell me at the end which slides you changed and the name of the new file.',
+];
+export function buildTaskPrompt(m, task) {
+  const slides = getSlides(m);
+  const s = task.slide ? slides.find((x) => x.n === task.slide) : null;
+  const name = (i) => (m.speakers && m.speakers[i]) || 'Speaker ' + (i + 1);
+  const L = [];
+  L.push('I need your help carrying out one action item from a meeting. Everything you need to know about it is below.');
+  L.push('', '## The task', task.text);
+  if (task.owner) L.push(`Owner: ${task.owner}`);
+  if (task.by) L.push(`Requested by: ${task.by}`);
+  if (task.quote) L.push(`What was said: "${task.quote}"`);
+  L.push('', '## Context');
+  L.push(`Meeting: ${m.title || 'Untitled'} (${new Date(m.createdAt).toLocaleDateString([], { dateStyle: 'medium' })})`);
+  if (task.slide) {
+    L.push(`Slide concerned: slide ${task.slide}${s && s.source !== 'photo' && s.title ? ' — "' + s.title + '"' : ''}`);
+    if (s && s.text) L.push('Current text on that slide:', ...s.text.split('\n').filter(Boolean).map((x) => '> ' + x));
+    else L.push('I do not have the slide text here. The deck should be in the FOR CLAUDE folder or attached to this message; if it is in neither and you need it, ask me for it.');
+    const others = (m.tasks || []).filter((t) => t.slide === task.slide && t.id !== task.id);
+    if (others.length) { L.push('Other changes requested on the same slide (for awareness only, do not do them now):', ...others.map((t) => '- ' + t.text)); }
+  }
+  if (task.t !== null && task.t !== undefined && (m.segments || []).length) {
+    const near = m.segments.filter((x) => x.end >= task.t - 60 && x.start <= task.t + 90);
+    if (near.length) {
+      L.push('', '## What was said around that moment', '(automatic transcript, so expect some mis-heard words)');
+      for (const x of near) L.push(`[${fmtTime(x.start)}] ${name(x.spk)}: ${x.text}`);
+    }
+  }
+  L.push('', '## How I want you to work');
+  L.push(...WORK_RULES(false));
+  L.push('', 'Reply in the language of the transcript.');
+  return L.join('\n');
+}
+
+// Prompts asking Claude to carry out several chosen tasks, from one meeting or from several.
+function meetingSection(m, tasks, first) {
+  const slides = getSlides(m);
+  const name = (i) => (m.speakers && m.speakers[i]) || 'Speaker ' + (i + 1);
+  const L = [];
+  L.push(`Meeting: ${m.title || 'Untitled'} (${new Date(m.createdAt).toLocaleDateString([], { dateStyle: 'medium' })})`);
+  if (m.about) L.push(`What it was about: ${m.about}`);
+  L.push('', 'Tasks:');
+  tasks.forEach((t, i) => {
+    L.push(`${first + i}. ${t.text}`);
+    if (t.owner) L.push(`   Owner: ${t.owner}`);
+    if (t.by) L.push(`   Requested by: ${t.by}`);
+    if (t.quote) L.push(`   What was said: "${t.quote}"`);
+    if (t.slide) { const s = slides.find((x) => x.n === t.slide); L.push(`   Slide concerned: slide ${t.slide}${s && s.source !== 'photo' && s.source !== 'prephoto' && s.title ? ' — "' + s.title + '"' : ''}`); }
+    if (t.t !== null && t.t !== undefined) L.push(`   Raised at [${fmtTime(t.t)}] in the transcript`);
+  });
+  const nums = [...new Set(tasks.filter((t) => t.slide).map((t) => t.slide))].sort((a, b) => a - b);
+  const withText = nums.map((n) => slides.find((x) => x.n === n)).filter((s) => s && s.text);
+  if (withText.length) {
+    L.push('', 'Current text on the slides concerned:');
+    for (const s of withText) L.push(`Slide ${s.n}:`, ...s.text.split('\n').filter(Boolean).map((x) => '> ' + x));
+  }
+  if (nums.length > withText.length) L.push('', 'I do not have the text of every slide here. The deck should be in the FOR CLAUDE folder or attached to this message; if it is in neither and you need a slide, ask me for it.');
+  // transcript around each task, merged where the windows overlap
+  const wins = tasks.filter((t) => t.t !== null && t.t !== undefined).map((t) => [t.t - 45, t.t + 75]).sort((a, b) => a[0] - b[0]);
+  const merged = []; for (const w of wins) { const l = merged[merged.length - 1]; if (l && w[0] <= l[1]) l[1] = Math.max(l[1], w[1]); else merged.push([...w]); }
+  if (merged.length && (m.segments || []).length) {
+    L.push('', 'What was said around those moments (automatic transcript, so expect some mis-heard words):');
+    merged.forEach((w, i) => { if (i) L.push('[…]'); for (const x of m.segments) if (x.end >= w[0] && x.start <= w[1]) L.push(`[${fmtTime(x.start)}] ${name(x.spk)}: ${x.text}`); });
+  }
+  return L;
+}
+
+// groups: [{ m, tasks }]
+export function buildTasksPrompt(groups) {
+  groups = groups.filter((g) => g.tasks.length);
+  const total = groups.reduce((n, g) => n + g.tasks.length, 0);
+  if (total === 1) return buildTaskPrompt(groups[0].m, groups[0].tasks[0]);
+  const L = [];
+  L.push(`I need your help carrying out ${total} action items from ${groups.length > 1 ? groups.length + ' meetings' : 'a meeting'}. Everything you need to know about them is below.`);
+  let n = 1;
+  groups.forEach((g, i) => { L.push('', groups.length > 1 ? `## Meeting ${i + 1}` : '## Context and tasks', ...meetingSection(g.m, g.tasks, n)); n += g.tasks.length; });
+  L.push('', '## How I want you to work');
+  L.push(...WORK_RULES(true));
+  L.push('', 'Reply in the language of the transcript.');
+  return L.join('\n');
+}
