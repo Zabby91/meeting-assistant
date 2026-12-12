@@ -277,7 +277,7 @@ async function renderHome() {
     logo.style.setProperty('--dx', ((innerWidth / 2 - r.left) / z - logo.offsetWidth / 2).toFixed(0) + 'px');
     logo.style.setProperty('--dy', ((innerHeight * .42 - r.top) / z - bar.offsetHeight / 2).toFixed(0) + 'px');
   }
-  dayStart(sipT);
+  dayStart();
 }
 
 // The four-dot menu on Home: Voices and Settings live here.
@@ -448,13 +448,8 @@ function sunTo(from, to, ms) {
   const step = (t) => { const k = Math.min(1, (t - t0) / ms); setDay(from + (to - from) * (1 - (1 - k) ** 3)); if (k < 1) dayAnim = requestAnimationFrame(step); };
   dayAnim = requestAnimationFrame(step);
 }
-// After Home is drawn: with the opening, the sun travels from 8:00 to now once the page has risen.
-function dayStart(sipT) {
-  cancelAnimationFrame(dayAnim); paintTheme();
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.classList.contains('fx-calm');
-  if (calm || sipT >= 1700) return setDay(hourNow());
-  setDay(DAY0); setTimeout(() => { if (S.view === 'home' && !dayDrag) sunTo(DAY0, hourNow(), 1800); }, 1700 - sipT);
-}
+// After Home is drawn: the sun, the sky and the scene are already at the current time (no travel from 8:00; Francesco, 2026-12-12).
+function dayStart() { cancelAnimationFrame(dayAnim); paintTheme(); setDay(hourNow()); }
 function dragDay(e, sp) { const r = sp.getBoundingClientRect(); dayLast = DAY0 + clamp01(((e.clientX - r.left) / r.width * 350 - 20) / 310) * (DAY1 - DAY0); setDay(dayLast); }
 document.addEventListener('pointerdown', (e) => {
   const sp = e.target.closest && e.target.closest('#sunpath'); if (!sp || e.target.closest('.md')) return;
