@@ -310,12 +310,16 @@ function contextLines(m, L) {
   }
 }
 const lineOf = (s, withTime) => `#${s.id}${withTime ? ' [' + fmtFull(s.start) + ']' : ''} P${s.spk + 1}${withTime && s.slide ? ' {doc ' + s.slide + '}' : ''}: ${s.text}`;
+// First line of every prompt: tells Filippo what this is, and lets the app spot it if it is pasted back by mistake.
+export const HEAD = 'NOTAIO · DOMANDA PER CLAUDE (incollala in Claude e invia; poi copia la risposta di Claude e incollala in Notaio)';
+// The app's own prompt, pasted back instead of Claude's reply?
+export const isOwnPrompt = (t) => /NOTAIO · DOMANDA PER CLAUDE/.test(t) || /^=== TRANSCRIPT ===$/m.test(t) || /^Below is the transcript of a meeting/m.test(t);
 const INTRO = (m) => 'Below is the transcript of a meeting in Italian' + (m.title ? ` ("${m.title}")` : '') + '. I am Filippo, an Italian notary. It was made by automatic speech recognition on a phone, which mis-hears a lot: words run together or split ("Arna Semblea" = "all\'assemblea"), similar-sounding words ("mesi" = "mezzi", "ascenti" = "assenti", "in formo" = "informo", "asionisti" = "azionisti", "sub delegue" = "subdeleghe"), names, numbers and legal terms.';
 
 // Text-only correction for the earlier parts of a very long meeting.
 export function buildFixPrompt(m, part, of) {
   const segs = fixParts(m)[part] || [];
-  const L = [INTRO(m).replace('. I am Filippo', (of > 1 ? `, part ${part + 1} of ${of}` : '') + '. I am Filippo'), '', 'Correct each line so it says what the speaker really said.', 'Rules:'];
+  const L = [HEAD, INTRO(m).replace('. I am Filippo', (of > 1 ? `, part ${part + 1} of ${of}` : '') + '. I am Filippo'), '', 'Correct each line so it says what the speaker really said.', 'Rules:'];
   fixRules(L);
   L.push('- Put your whole reply inside ONE single code block (```text ... ```) so I can copy it with one tap: the corrected lines only, one per line, in exactly this form, nothing before or after the code block:', '#12 P2: corrected text of line 12', '');
   contextLines(m, L);
@@ -327,7 +331,7 @@ export function buildFixPrompt(m, part, of) {
 // Everything in one go. part/of only matter for very long meetings (see fixParts).
 export function buildAllPrompt(m, part = 0, of = 1) {
   const parts = fixParts(m), mine = parts[part] || [], before = parts.slice(0, part).flat();
-  const L = [INTRO(m), ''];
+  const L = [HEAD, INTRO(m), ''];
   L.push('Do four jobs, in this order, and reply in Italian with the four sections exactly as shown at the end.');
   L.push('');
   L.push('JOB 1, TESTO: correct each transcript line' + (before.length ? ' from #' + mine[0].id + ' on (the lines before it were already corrected: use them only as context, do not repeat them)' : '') + ' so it says what the speaker really said.');
@@ -368,7 +372,7 @@ export function buildAllPrompt(m, part = 0, of = 1) {
 }
 // After the text has been corrected: verbale, summary, critical points and to-dos only, text taken as final.
 export function buildUpdatePrompt(m) {
-  const L = ['Below is the transcript of a meeting in Italian' + (m.title ? ` ("${m.title}")` : '') + '. I am Filippo, an Italian notary.', ''];
+  const L = [HEAD, 'Below is the transcript of a meeting in Italian' + (m.title ? ` ("${m.title}")` : '') + '. I am Filippo, an Italian notary.', ''];
   L.push('This transcript has ALREADY BEEN CORRECTED and checked by me: treat it as final. Do not correct it, do not point out possible errors or doubtful words, do not comment on its quality. Words followed by [?] are still uncertain: keep them as they are, followed by [?].');
   L.push('Do these jobs and reply in Italian with the sections exactly as shown at the end.');
   L.push('');
