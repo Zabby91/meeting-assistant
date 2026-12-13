@@ -1,5 +1,5 @@
 // Offline support: app files are network-first (so updates arrive), libraries and CDN files cache-first.
-const V = 'nt-v32';
+const V = 'nt-v33';
 // Multi-core mode: serve the app with cross-origin isolation headers so WebAssembly threads are allowed.
 const COI = new URL(location.href).searchParams.get('coi') === '1';
 function iso(r) {
@@ -12,10 +12,14 @@ const SHELL = ['./', 'index.html', 'style.css', 'manifest.json', 'js/app.js', 'j
 async function takeShare(req) {
   try {
     const fd = await req.formData();
-    const f = fd.getAll('audio').find((x) => x && x.size);
+    // Samsung Voice Recorder can share the recording and its transcript (.txt) together
+    const all = fd.getAll('audio').filter((x) => x && x.size);
+    const isTxt = (x) => /^text\//.test(x.type || '') || /\.txt$/i.test(x.name || '');
+    const f = all.find((x) => !isTxt(x));
+    let txt = ''; for (const x of all.filter(isTxt)) { try { txt += (txt ? '\n' : '') + (await x.text()); } catch {} }
     await caches.delete('nt-share'); const c = await caches.open('nt-share');
     if (f) await c.put('file', new Response(f));
-    await c.put('meta', new Response(JSON.stringify({ name: f?.name || '', type: f?.type || '', title: fd.get('title') || '', text: fd.get('text') || '' })));
+    await c.put('meta', new Response(JSON.stringify({ name: f?.name || '', type: f?.type || '', title: fd.get('title') || '', text: [fd.get('text') || '', txt].filter(Boolean).join('\n') })));
   } catch (err) { console.warn('share', err); }
   return Response.redirect(new URL('./?shared=1', self.registration.scope).href, 303);
 }

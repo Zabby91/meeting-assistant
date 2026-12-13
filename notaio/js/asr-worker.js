@@ -34,7 +34,9 @@ async function loadAsr(id, model, preferGpu) {
       post({ id, type: 'stage', stage: 'loading the speech model on the graphics chip' });
       // the large model only fits in half precision; phones without f16 shaders get the 4-bit encoder
       let f16 = false; try { f16 = !!(await self.navigator.gpu.requestAdapter())?.features.has('shader-f16'); } catch {}
-      asr = await tryLoad('webgpu', BIG.test(model) ? { encoder_model: f16 ? 'fp16' : 'q4', decoder_model_merged: 'q4' } : { encoder_model: 'fp32', decoder_model_merged: 'q4' });
+      // Android Chrome closes the tab when the half-precision encoder (~1.3 GB) loads: use the 4-bit one there too
+      const android = /Android/i.test(self.navigator?.userAgent || '');
+      asr = await tryLoad('webgpu', BIG.test(model) ? { encoder_model: f16 && !android ? 'fp16' : 'q4', decoder_model_merged: 'q4' } : { encoder_model: 'fp32', decoder_model_merged: 'q4' });
       asrKey = key; asrGpu = true; post({ id, type: 'device', device: 'webgpu' });
       return asr;
     } catch (e) { post({ id, type: 'note', text: 'WebGPU not usable, falling back to CPU: ' + e.message }); }

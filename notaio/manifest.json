@@ -42,7 +42,9 @@
             ".3gp",
             ".ogg",
             ".opus",
-            ".flac"
+            ".flac",
+            "text/plain",
+            ".txt"
           ]
         }
       ]
