@@ -946,3 +946,13 @@ button.mtile.sel { box-shadow: inset 0 0 0 2px var(--acc-t); }
 .nb.half > span:last-child { display: flex; flex-direction: column; min-width: 0; }
 .nb.half b { font-size: 18px; }
 .mwide .nbento { grid-auto-rows: 84px; }
+
+/* Page picker with previews */
+#sheet-body .pick.pages { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
+#sheet-body .pick.pages button.pg { padding: 6px 6px 5px; display: flex; flex-direction: column; align-items: stretch; gap: 5px; border-radius: 12px; height: auto; min-height: 0; }
+.pg .pgimg, .curpg .pgimg { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: contain; border-radius: 7px; background: #fff; margin: 0; }
+.pg div.pgimg, .curpg div.pgimg { font-size: 5px; line-height: 1.25; color: #333; text-align: left; padding: 4px; overflow: hidden; white-space: normal; font-weight: 400; }
+.pg span { font-size: 13px; font-weight: 600; text-align: center; }
+.stepper .curpg { width: 96px; padding: 6px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; border-radius: 12px; font-size: 15px; font-weight: 600; height: auto; }
+.stepper .curpg .pgimg { aspect-ratio: 3 / 4; }
+.stepper .curpg .pgnone { display: flex; align-items: center; justify-content: center; aspect-ratio: 3 / 4; border: 1px dashed currentColor; border-radius: 7px; opacity: .5; font-weight: 500; font-size: 13px; }
