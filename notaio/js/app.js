@@ -1548,7 +1548,7 @@ const actions = {
       <div class="step"><span class="num">2</span><div class="grow"><b>Incollala in Claude e invia</b><a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="wide">Apri Claude</button></a></div></div>
       <div class="step"><span class="num">3</span><div class="grow"><b>Copia tutta la risposta e incollala qui</b><textarea id="allreply" placeholder="Risposta di Claude"></textarea>
         <div class="row"><button data-act="allpaste">Incolla</button><button class="primary grow" data-act="allsave">Fatto</button></div></div></div></div>
-      <button class="ghost wide" data-act="allsheet" data-full="1">Voglio correggere di nuovo anche la trascrizione</button>`);
+      <button class="ghost wide" data-act="allsheet" data-full="1">Voglio che Claude riscriva la trascrizione da zero</button>`);
       return;
     }
     const parts = fixParts(S.m), n = parts.length;
