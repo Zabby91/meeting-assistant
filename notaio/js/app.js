@@ -603,6 +603,7 @@ async function renderAllTasks() {
     </div>
     ${body || `<p class="dim center" style="margin-top:40px">${done ? 'Tutto fatto.' : 'Ancora nessun to-do. Compaiono qui quando una riunione ha la sua lista.'}</p>`}
     ${open ? `<button class="primary wide" data-act="multiprompt">Chiedi a Claude di fare più to-do</button>` : ''}
+    <button class="wide addtodo" data-act="taskadd">+ Aggiungi un to-do</button>
     ${done ? `<button class="wide" data-act="showdone">${S.showDone ? 'Nascondi i to-do fatti' : `Mostra ${done} ${done === 1 ? 'to-do fatto' : 'to-do fatti'}`}</button>` : ''}</div>`;
   hydrate();
 }
@@ -978,19 +979,24 @@ function tabSummary() {
     <div class="lab issuelab">Punti critici${is.length ? ' · ' + is.length : ''}</div>
     ${is.length ? is.map((x, i) => `<div class="issue"><p>${esc(x.issue)}</p><button class="atc ink" data-act="issueprompt" data-i="${i}">✦ Chiedi a Claude</button></div>`).join('') : '<p class="dim small">Nessun punto critico trovato.</p>'}`;
 }
+// To-dos added by hand survive a new list from Claude.
+const withManual = (prev, tasks) => { let id = tasks.reduce((a, x) => Math.max(a, x.id), 0); return [...tasks, ...prev.filter((x) => x.manual).map((x) => ({ ...x, id: ++id }))]; };
+
 function tabTasks() {
   const m = S.m;
-  if (!(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Prima serve la trascrizione della riunione.</p>`;
+  const noText = !(m.segments || []).length;
+  if (noText && !(m.tasks || []).length) return `<p class="dim center" style="margin-top:40px">Prima serve la trascrizione della riunione per la lista di Claude.</p><button class="wide addtodo" data-act="taskadd">+ Aggiungi un to-do</button>`;
   const has = (m.tasks || []).length > 0 || (m.summary || []).length > 0;
-  const stepsHtml = allCard();
-  if (!has) return stepsHtml;
+  const stepsHtml = noText ? '' : allCard();
+  if (!has) return `<button class="wide addtodo" data-act="taskadd">+ Aggiungi un to-do</button>` + stepsHtml;
   const open = m.tasks.filter((t) => !t.done).length;
   const v = atViewNow(), isMe = meChecker(S.voices || []);
   return `${m.tasks.length ? `<div class="mtasks"><div class="mthead"><div class="atcount"><big>${open}</big><span>to-do aperti su ${m.tasks.length}<small>Tocca l'orario per riascoltare</small></span></div>${viewSwitch(v)}</div>
     <div class="atgroup">${taskInner(m, m.tasks, v, isMe, true)}</div></div>
     <button class="primary wide" data-act="multiprompt">Chiedi a Claude di farli</button>
     <button class="wide" data-act="copytasks">Copia i to-do</button>` : '<p class="dim center">Nessun to-do in questa riunione.</p>'}
-    <button class="ghost wide" data-act="allsheet">${isFixed(m) ? 'Aggiorna con Claude' : 'Rifai tutto con Claude'}</button>`;
+    <button class="wide addtodo" data-act="taskadd">+ Aggiungi un to-do</button>
+    ${noText ? '' : `<button class="ghost wide" data-act="allsheet">${isFixed(m) ? 'Aggiorna con Claude' : 'Rifai tutto con Claude'}</button>`}`;
 }
 
 // ---- recording ----------------------------------------------------------------
@@ -1253,6 +1259,44 @@ const actions = {
   showdone() { S.showDone = !S.showDone; render(); },
   async opentasks(el) { await actions.open(el); S.tab = 'tasks'; render(); },
   // Tap a task's text to change it (works inside a meeting and in Open tasks).
+  // Add a to-do by hand (meeting Tasks tab, or Open tasks with a meeting picker). Marked manual so a new Claude list keeps it.
+  async taskadd(el) {
+    const local = S.view === 'meeting' && S.m;
+    const ms = local ? [S.m] : (await db.listMeetings()).sort((a, b) => b.createdAt - a.createdAt);
+    if (!ms.length) return toast('Prima crea una riunione');
+    const m = ms[0], nSlides = getSlides(m).length, dur = m.duration || 0;
+    const now = local && audio.src && audio.currentTime > 0 ? fmtTime(audio.currentTime) : '';
+    sheet(`<h2>Nuovo to-do</h2>
+      ${local ? '' : `<p class="small dim" style="margin-bottom:4px">Riunione</p><select id="te-meet" style="width:100%">${ms.map((x) => `<option value="${x.id}">${esc(x.title)}</option>`).join('')}</select>`}
+      <p class="small dim" style="margin-bottom:4px">Cosa fare</p>
+      <textarea id="te-text" rows="3" style="width:100%"></textarea>
+      <p class="small dim" style="margin-bottom:4px">Chi deve farlo (vuoto se sei tu)</p>
+      <input type="text" id="te-owner" autocomplete="off">
+      ${local && nSlides ? `<p class="small dim" style="margin-bottom:4px">Numero della pagina (vuoto se non riguarda una pagina)</p><input type="number" id="te-slide" inputmode="numeric" min="1" max="${nSlides}">` : ''}
+      ${local && dur ? `<p class="small dim" style="margin-bottom:4px">Momento della registrazione (vuoto se nessuno)</p><input type="text" id="te-time" inputmode="numeric" placeholder="12:34" value="${now}" autocomplete="off">` : ''}
+      <button class="primary wide" data-act="taskaddsave">Aggiungi</button>
+      <button class="ghost wide" data-act="closesheet">Annulla</button>`);
+    setTimeout(() => $('#te-text')?.focus(), 250);
+  },
+  async taskaddsave() {
+    const local = S.view === 'meeting' && S.m;
+    const m = local ? S.m : await db.getMeeting($('#te-meet').value); if (!m) return;
+    const text = $('#te-text').value.trim(); if (!text) return toast('Scrivi il testo del to-do');
+    let t = null;
+    const tv = ($('#te-time')?.value || '').trim();
+    if (tv) {
+      const p = tv.split(/[:.,]/).map((x) => parseInt(x, 10));
+      if (!p.length || p.some((x) => !Number.isFinite(x) || x < 0)) return toast('Scrivi il momento come 12:34');
+      t = p.reduce((a, x) => a * 60 + x, 0); if (p.length === 1) t *= 60;
+      t = Math.min(t, m.duration || t);
+    }
+    let slide = null;
+    if ($('#te-slide')) { const n = parseInt($('#te-slide').value, 10); slide = Number.isFinite(n) && n >= 1 && n <= getSlides(m).length ? n : null; }
+    m.tasks = m.tasks || [];
+    const id = m.tasks.reduce((a, x) => Math.max(a, x.id), 0) + 1;
+    m.tasks.push({ id, text, slide, t, owner: $('#te-owner').value.trim() || null, by: null, quote: null, done: false, manual: true });
+    await db.putMeeting(m); closeSheet(); toast('To-do aggiunto'); render();
+  },
   async taskedit(el) {
     const local = S.view === 'meeting' && S.m && S.m.id === el.dataset.mid;
     const m = local ? S.m : await db.getMeeting(el.dataset.mid), t = m && (m.tasks || []).find((x) => x.id == el.dataset.id); if (!t) return;
@@ -1600,7 +1644,7 @@ const actions = {
       const tasks = parseReply(d, m), sm = summaryFromReply(d), is = issuesFromReply(d), ct = titleFromReply(d);
       // keep ticks on to-dos that come back with the same text
       for (const t of tasks) if (prev.some((o) => o.done && o.text === t.text)) t.done = true;
-      m.tasks = tasks.length || !prev.length ? tasks : prev;
+      m.tasks = tasks.length || !prev.length ? withManual(prev, tasks) : prev;
       if (sm) { m.summary = sm; got.push('riassunto'); }
       if (is) { m.issues = is; got.push(is.length + (is.length === 1 ? ' punto critico' : ' punti critici')); }
       if (tasks.length) got.push(tasks.length + ' to-do');
@@ -1879,15 +1923,15 @@ const actions = {
   async pastereply() { try { $('#reply').value = await navigator.clipboard.readText(); } catch { toast('Tieni premuto nel riquadro e scegli Incolla'); } },
   async parsereply() {
     const txt = $('#reply').value.trim(); if (!txt) return toast('Prima incolla la risposta di Claude');
-    const prev = S.m.tasks || []; S.m.tasks = [];
+    const prev0 = S.m.tasks || [], prev = prev0.filter((x) => !x.manual); S.m.tasks = [];
     const tasks = parseReply(txt, S.m);
     const sm = summaryFromReply(txt);
-    if (!tasks.length && !sm) { S.m.tasks = prev; return toast('Non trovo la risposta di Claude. Copiala tutta e riprova.', 4500); }
-    if (prev.length && !confirm(`Sostituire i ${prev.length} to-do di prima?`)) { S.m.tasks = prev; return; }
+    if (!tasks.length && !sm) { S.m.tasks = prev0; return toast('Non trovo la risposta di Claude. Copiala tutta e riprova.', 4500); }
+    if (prev.length && !confirm(`Sostituire i ${prev.length} to-do di prima? Quelli scritti a mano restano.`)) { S.m.tasks = prev0; return; }
     const ct = titleFromReply(txt); if (ct && !S.m.titleManual) { S.m.title = ct; S.m.titleFrom = 'claude'; }
     if (sm) S.m.summary = sm;
     const is = issuesFromReply(txt); if (is) S.m.issues = is;
-    S.m.tasks = tasks; await save(); toast(sm ? 'Riassunto e ' + tasks.length + ' to-do creati' : tasks.length + ' to-do creati'); if (sm) S.tab = 'summary'; render(); window.scrollTo(0, 0);
+    S.m.tasks = withManual(prev0, tasks); await save(); toast(sm ? 'Riassunto e ' + tasks.length + ' to-do creati' : tasks.length + ' to-do creati'); if (sm) S.tab = 'summary'; render(); window.scrollTo(0, 0);
   },
   async toggle(el) { const t = S.m.tasks.find((x) => x.id == el.dataset.id); t.done = el.checked; await save(); el.closest('.task').classList.toggle('done', t.done); },
   // Pick several tasks and copy one prompt that asks Claude to handle them together.
