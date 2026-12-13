@@ -176,40 +176,67 @@ export function groupTasks(m) {
 }
 
 // Prompt asking Claude to carry out one task from the list, after checking its understanding with me.
+// Written for Filippo: his documents live in this app, so their text goes in the message and the files are shared from the app.
 const WORK_RULES = (many) => [
   "Context: " + LEGAL.slice(2),
-  `1. First, tell me ${many ? 'briefly, task by task, what you understand each one to be' : 'in two or three sentences what you understand the task to be'} and what the finished result should look like.${many ? ' Say if some tasks belong together or depend on each other, and propose the order to do them in.' : ''}`,
-  '2. The files you need for this work (the deck, data, earlier versions, reference files) are either in the FOR CLAUDE folder or attached to this message. Check both. Tell me which files you found and will use. If something you need is in neither place, say exactly what is missing and ask me for it instead of working around it.',
-  `3. VERY IMPORTANT: ask me questions before doing any of the work. If anything is unclear, or could even potentially be unclear or read in more than one way, ask. Use what you know about this kind of task and the context above: for example the exact wording or numbers wanted, the audience, the source data, the format, the deadline, or which file or slide is meant. ${many ? 'Group the questions by task number, keep' : 'Number the questions, keep'} them specific, and it is better to ask one question too many than to guess.`,
+  `1. First, tell me ${many ? 'briefly, to-do by to-do, what you understand each one to be' : 'in two or three sentences what you understand the to-do to be'} and what the finished result should look like.${many ? ' Say if some of them belong together or depend on each other, and propose the order to do them in.' : ''}`,
+  '2. The documents you need (draft deed, statuto, visura, earlier versions) are either copied as text in this message or attached to this chat as PDF or photos. Check both. Tell me which documents you found and will use. If something you need is in neither place, say exactly what is missing and ask me to attach it instead of working around it. Never invent the content of a document you cannot see.',
+  `3. VERY IMPORTANT: ask me questions before doing any of the work. If anything is unclear, or could even potentially be unclear or read in more than one way, ask. Use what you know about this kind of matter and the context above: for example the parties and their exact details, the amounts, the clause or article meant, the type of deed, the deadline, or which document or page is meant. ${many ? 'Group the questions by to-do number, keep' : 'Number the questions, keep'} them specific and short, and it is better to ask one question too many than to guess.`,
   '4. Wait for my answers. Do not guess and do not start until I have replied.',
-  `5. Then do the ${many ? 'tasks one at a time, in the agreed order, and give me for each a result I can use directly. Label each result with its task number' : 'task and give me a result I can use directly'}. List any assumptions you still had to make.`,
+  `5. Then do the ${many ? 'to-dos one at a time, in the agreed order, and give me for each a result I can use directly. Label each result with its number' : 'to-do and give me a result I can use directly'}. List any assumptions you still had to make.`,
   '',
-  'About slide numbers: the slide number attached to a task may be wrong. I mark slides on my phone while talking, so the number can lag behind or be off. Do not trust it blindly. Read the slides in the deck and the transcript, and work out from what was actually said which slide needs to change. It is probably the slide mentioned or one close to it, but it might not be. Tell me in step 1 which slide you believe each task is about and why, and if you cannot tell with confidence, ask me.',
+  'About page numbers: the document or page number attached to a to-do was guessed by the app and may be wrong. Read the documents and the transcript and work out which document, page and clause is really meant. Tell me in step 1 which one you believe it is and why, and if you cannot tell with confidence, ask me.',
   '',
-  'Rules for changing a deck or presentation:',
-  '- Never overwrite the original file. Create a new version of the deck (same name with a clear version suffix, for example "v2") and save it in the FOR CLAUDE folder (also when the original was attached to this message).',
-  '- On every slide you change, write in that slide\'s speaker notes what you changed, with three asterisks before and after the description, like this: *** Changed the EMEA revenue figure from 12.4m to 13.1m ***. I search for the asterisks to find these notes and delete them afterwards, so use them only for this.',
-  '- Tell me at the end which slides you changed and the name of the new file.',
+  'Rules for changing a document:',
+  '- Never present the changed text as if it were the original. Give me the new wording of each clause you change, in full, ready to copy into the deed.',
+  '- For each change, show the old wording and the new wording, and say in one line why.',
+  '- Leave everything else exactly as it is. If a change has consequences elsewhere in the document (cross-references, definitions, numbering), point them out.',
+  '- If you can create files, also give me the complete new version as a Word file, with the same name plus "v2".',
 ];
+const DOC_WORDS = 6000;
+const words = (t) => (t || '').split(/\s+/).filter(Boolean).length;
+const isPhoto = (s) => !s || s.source === 'photo' || s.source === 'prephoto';
+// Text of the meeting's document for the message: all of it when short, otherwise the pages concerned and their neighbours.
+function docLines(m, nums) {
+  const slides = getSlides(m), withText = slides.filter((s) => s.text && s.text.trim());
+  const L = [], label = m.deckName && !isPhoto(slides[0]) ? `"${m.deckName}"` : 'the document';
+  if (!slides.length) return L;
+  if (!withText.length) {
+    L.push(`Documents: ${slides.length} ${slides.length === 1 ? 'page' : 'pages'} of ${isPhoto(slides[0]) ? 'photographed documents' : label}. I do not have their text here: they should be attached to this chat as PDF or photos. If they are not, ask me for them.`);
+    return L;
+  }
+  const total = withText.reduce((n, s) => n + words(s.text), 0);
+  let pick = withText, part = false;
+  if (total > DOC_WORDS) {
+    const want = new Set(); nums.forEach((n) => [n - 1, n, n + 1].forEach((k) => want.add(k)));
+    pick = withText.filter((s) => want.has(s.n)); part = true;
+    if (!pick.length) { L.push(`Document: ${label}, ${slides.length} pages. It is too long to copy here: it should be attached to this chat. If it is not, ask me for it.`); return L; }
+  }
+  L.push(part ? `Text of the pages concerned of ${label} (${slides.length} pages in all; the whole file should be attached to this chat, ask me if it is not and you need the rest):` : `Full text of ${label} (${slides.length} ${slides.length === 1 ? 'page' : 'pages'}, copied by the app, so the layout is lost):`);
+  for (const s of pick) L.push(`--- Page ${s.n} ---`, ...s.text.split('\n').filter(Boolean).map((x) => '> ' + x));
+  if (withText.length < slides.length) L.push('Some pages have no text here (scans or photos): they should be attached to this chat.');
+  return L;
+}
+const pageRef = (m, n) => { const s = getSlides(m).find((x) => x.n === n); return `page ${n}${s && !isPhoto(s) && s.title ? ' — "' + s.title + '"' : ''}`; };
 export function buildTaskPrompt(m, task) {
-  const slides = getSlides(m);
-  const s = task.slide ? slides.find((x) => x.n === task.slide) : null;
   const name = (i) => (m.speakers && m.speakers[i]) || 'Persona ' + (i + 1);
   const L = [];
-  L.push('I need your help carrying out one action item from a meeting. Everything you need to know about it is below.');
-  L.push('', '## The task', task.text);
+  L.push('I am an Italian notary. I need your help carrying out one to-do from a meeting. Everything you need to know about it is below.');
+  L.push('', '## The to-do', task.text);
   if (task.owner) L.push(`Owner: ${task.owner}`);
   if (task.by) L.push(`Requested by: ${task.by}`);
   if (task.quote) L.push(`What was said: "${task.quote}"`);
   L.push('', '## Context');
   L.push(`Meeting: ${m.title || 'Untitled'} (${new Date(m.createdAt).toLocaleDateString([], { dateStyle: 'medium' })})`);
+  if (m.kind) L.push('Type of matter: ' + m.kind);
+  if ((m.about || '').trim()) L.push('What it was about: ' + m.about.trim().replace(/\s+/g, ' '));
   if (task.slide) {
-    L.push(`Slide concerned: slide ${task.slide}${s && s.source !== 'photo' && s.title ? ' — "' + s.title + '"' : ''}`);
-    if (s && s.text) L.push('Current text on that slide:', ...s.text.split('\n').filter(Boolean).map((x) => '> ' + x));
-    else L.push('I do not have the slide text here. The deck should be in the FOR CLAUDE folder or attached to this message; if it is in neither and you need it, ask me for it.');
+    L.push(`Document concerned: ${pageRef(m, task.slide)}`);
     const others = (m.tasks || []).filter((t) => t.slide === task.slide && t.id !== task.id);
-    if (others.length) { L.push('Other changes requested on the same slide (for awareness only, do not do them now):', ...others.map((t) => '- ' + t.text)); }
+    if (others.length) { L.push('Other to-dos on the same page (for awareness only, do not do them now):', ...others.map((t) => '- ' + t.text)); }
   }
+  const D = docLines(m, task.slide ? [task.slide] : []);
+  if (D.length) L.push('', '## Documents', ...D);
   if (task.t !== null && task.t !== undefined && (m.segments || []).length) {
     const near = m.segments.filter((x) => x.end >= task.t - 60 && x.start <= task.t + 90);
     if (near.length) {
@@ -225,27 +252,23 @@ export function buildTaskPrompt(m, task) {
 
 // Prompts asking Claude to carry out several chosen tasks, from one meeting or from several.
 function meetingSection(m, tasks, first) {
-  const slides = getSlides(m);
   const name = (i) => (m.speakers && m.speakers[i]) || 'Persona ' + (i + 1);
   const L = [];
   L.push(`Meeting: ${m.title || 'Untitled'} (${new Date(m.createdAt).toLocaleDateString([], { dateStyle: 'medium' })})`);
+  if (m.kind) L.push('Type of matter: ' + m.kind);
   if (m.about) L.push(`What it was about: ${m.about}`);
-  L.push('', 'Tasks:');
+  L.push('', 'To-dos:');
   tasks.forEach((t, i) => {
     L.push(`${first + i}. ${t.text}`);
     if (t.owner) L.push(`   Owner: ${t.owner}`);
     if (t.by) L.push(`   Requested by: ${t.by}`);
     if (t.quote) L.push(`   What was said: "${t.quote}"`);
-    if (t.slide) { const s = slides.find((x) => x.n === t.slide); L.push(`   Slide concerned: slide ${t.slide}${s && s.source !== 'photo' && s.source !== 'prephoto' && s.title ? ' — "' + s.title + '"' : ''}`); }
+    if (t.slide) L.push(`   Document concerned: ${pageRef(m, t.slide)}`);
     if (t.t !== null && t.t !== undefined) L.push(`   Raised at [${fmtTime(t.t)}] in the transcript`);
   });
   const nums = [...new Set(tasks.filter((t) => t.slide).map((t) => t.slide))].sort((a, b) => a - b);
-  const withText = nums.map((n) => slides.find((x) => x.n === n)).filter((s) => s && s.text);
-  if (withText.length) {
-    L.push('', 'Current text on the slides concerned:');
-    for (const s of withText) L.push(`Slide ${s.n}:`, ...s.text.split('\n').filter(Boolean).map((x) => '> ' + x));
-  }
-  if (nums.length > withText.length) L.push('', 'I do not have the text of every slide here. The deck should be in the FOR CLAUDE folder or attached to this message; if it is in neither and you need a slide, ask me for it.');
+  const D = docLines(m, nums);
+  if (D.length) L.push('', ...D);
   // transcript around each task, merged where the windows overlap
   const wins = tasks.filter((t) => t.t !== null && t.t !== undefined).map((t) => [t.t - 45, t.t + 75]).sort((a, b) => a[0] - b[0]);
   const merged = []; for (const w of wins) { const l = merged[merged.length - 1]; if (l && w[0] <= l[1]) l[1] = Math.max(l[1], w[1]); else merged.push([...w]); }
@@ -262,9 +285,9 @@ export function buildTasksPrompt(groups) {
   const total = groups.reduce((n, g) => n + g.tasks.length, 0);
   if (total === 1) return buildTaskPrompt(groups[0].m, groups[0].tasks[0]);
   const L = [];
-  L.push(`I need your help carrying out ${total} action items from ${groups.length > 1 ? groups.length + ' meetings' : 'a meeting'}. Everything you need to know about them is below.`);
+  L.push(`I am an Italian notary. I need your help carrying out ${total} to-dos from ${groups.length > 1 ? groups.length + ' meetings' : 'a meeting'}. Everything you need to know about them is below.`);
   let n = 1;
-  groups.forEach((g, i) => { L.push('', groups.length > 1 ? `## Meeting ${i + 1}` : '## Context and tasks', ...meetingSection(g.m, g.tasks, n)); n += g.tasks.length; });
+  groups.forEach((g, i) => { L.push('', groups.length > 1 ? `## Meeting ${i + 1}` : '## Context and to-dos', ...meetingSection(g.m, g.tasks, n)); n += g.tasks.length; });
   L.push('', '## How I want you to work');
   L.push(...WORK_RULES(true));
   L.push('', 'Reply in Italian.');

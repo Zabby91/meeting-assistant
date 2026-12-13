@@ -1901,18 +1901,23 @@ const actions = {
     const groups = (S.mpMeetings || []).map((m) => ({ m, tasks: (m.tasks || []).filter((t) => picks.includes(m.id + '|' + t.id)).sort((a, b) => (a.t ?? 1e9) - (b.t ?? 1e9)) })).filter((g) => g.tasks.length);
     const n = groups.reduce((k, g) => k + g.tasks.length, 0);
     await copy(buildTasksPrompt(groups));
-    const pics = groups.some((g) => g.tasks.some((t) => { const s = t.slide ? getSlides(g.m).find((x) => x.n === t.slide) : null; return s && s.img; }));
-    sheet(`<h2>Messaggio per ${n} to-do copiato</h2><p class="small dim">Apri Claude, incolla e invia. Allega i documenti che servono.</p>
-      <a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="primary wide">Apri Claude</button></a>
-      <button class="wide" data-act="closesheet">Fatto</button>`);
+    await promptSheet(groups, `Messaggio per ${n} to-do copiato`);
   },
   async taskprompt(el) {
     const t = S.m.tasks.find((x) => x.id == el.dataset.id); if (!t) return;
     await copy(buildTaskPrompt(S.m, t));
-    const s = t.slide ? getSlides(S.m).find((x) => x.n === t.slide) : null;
-    sheet(`<h2>Messaggio copiato</h2><p class="small dim">Apri Claude, incolla e invia. Allega i documenti che servono.</p>
-      <a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="primary wide">Apri Claude</button></a>
-      <button class="wide" data-act="closesheet">Fatto</button>`);
+    await promptSheet([{ m: S.m, tasks: [t] }], 'Messaggio copiato');
+  },
+  async sharedocs() {
+    const fs = S.docFiles || []; if (!fs.length) return;
+    try {
+      if (navigator.canShare && navigator.canShare({ files: fs })) { await navigator.share({ files: fs }); return; }
+    } catch (e) { if (e.name === 'AbortError') return; console.warn(e); }
+    actions.savedocs();
+  },
+  savedocs() {
+    for (const f of S.docFiles || []) { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+    toast('Salvati nei Download del telefono', 4000);
   },
   closesheet() { closeSheet(); },
   async copytasks() { await copy(tasksAsText(S.m)); },
@@ -1950,6 +1955,46 @@ function stepSlide(d) {
   const el = $('#cur'); if (el) el.textContent = 'Slide ' + n;
 }
 
+// The documents of the chosen to-dos as files, to hand to Claude: the uploaded PDF when we have it, otherwise the page photos.
+const MAX_PICS = 10;
+async function docFiles(groups) {
+  const out = [];
+  for (const g of groups) {
+    const m = g.m, slides = getSlides(m), base = (m.title || 'riunione').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 30) || 'riunione';
+    const keys = [];
+    if (m.deckFile) {
+      const b = await db.getBlob(m.deckFile.key);
+      if (b) out.push(new File([b], m.deckFile.name, { type: m.deckFile.type || b.type || 'application/pdf' }));
+      else for (const s of slides) if (s.img) keys.push([s.n, s.img]);
+      for (const k of m.marks || []) if (k.img) keys.push([null, k.img]);
+    } else for (const s of slides) if (s.img) keys.push([s.n, s.img]);
+    // too many pages: the ones the to-dos are about (and their neighbours) come first
+    let pick = keys;
+    if (keys.length > MAX_PICS) {
+      const want = new Set(); g.tasks.forEach((t) => { if (t.slide) [t.slide - 1, t.slide, t.slide + 1].forEach((n) => want.add(n)); });
+      pick = [...keys.filter((k) => want.has(k[0])), ...keys.filter((k) => !want.has(k[0]))].slice(0, MAX_PICS).sort((p, q) => (p[0] ?? 1e9) - (q[0] ?? 1e9));
+    }
+    let i = 0;
+    for (const [n, key] of pick) { const b = await db.getBlob(key); if (b) out.push(new File([b], `${base}-${n ? 'pag-' + n : 'foto-' + ++i}.jpg`, { type: 'image/jpeg' })); }
+  }
+  return out;
+}
+async function promptSheet(groups, title) {
+  let fs = []; try { fs = await docFiles(groups); } catch (e) { console.warn(e); }
+  S.docFiles = fs;
+  const open = `<a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="primary wide">Apri Claude</button></a>`;
+  if (!fs.length) return sheet(`<h2>${title}</h2><p class="small dim">Apri Claude, incolla e invia.</p>${open}<button class="wide" data-act="closesheet">Fatto</button>`);
+  const what = fs.length === 1 ? (/\.jpg$/.test(fs[0].name) ? '1 foto' : esc(fs[0].name)) : `${fs.length} file`;
+  let can = false; try { can = !!(navigator.canShare && navigator.canShare({ files: fs })); } catch {}
+  sheet(`<h2>${title}</h2>
+    <div class="steps3">
+      <div class="step"><span class="num">1</span><div class="grow"><b>Manda i documenti a Claude</b><small class="dim">${what}. ${can ? 'Nel menu scegli Claude.' : 'Li salvo sul telefono: in Claude tocca + e sceglili.'}</small>
+        <button class="primary wide" data-act="${can ? 'sharedocs' : 'savedocs'}">${can ? 'Invia i documenti' : 'Salva sul telefono'}</button>${can ? '' : open}</div></div>
+      <div class="step"><span class="num">2</span><div class="grow"><b>Incolla il messaggio e invia</b><small class="dim">È già copiato. Nella chat di Claude tieni premuto e tocca Incolla.</small></div></div>
+    </div>
+    ${can ? '<button class="link" data-act="savedocs">Claude non è nel menu? Salva i documenti sul telefono</button>' : ''}
+    <button class="wide" data-act="closesheet">Fatto</button>`);
+}
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast('Copiato'); }
   catch {
