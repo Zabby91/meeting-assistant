@@ -35,7 +35,7 @@ function transcriptLines(m, L) {
 // Third-person minutes (verbale) of the meeting, as plain text.
 export function buildVerbalePrompt(m) {
   const L = [];
-  L.push('Below is the transcript of a meeting' + (m.title ? ` ("${m.title}")` : '') + '. I am Filippo, an Italian notary. Rewrite it as a "verbale" in Italian.');
+  L.push('Below is the transcript of a meeting' + named(m) + '. I am Filippo, an Italian notary. Rewrite it as a "verbale" in Italian.');
   L.push('');
   L.push('Rules:');
   L.push('- Report each intervention in the third person, in the order it was made, naming who speaks, in the style of Italian minutes: "Il dott. Rossi dichiara che...", "Il Presidente fa presente che...", "Il socio Bianchi chiede se...".');
@@ -68,7 +68,7 @@ export function issuesFromReply(text) {
 export function buildPrompt(m) {
   const slides = getSlides(m);
   const L = [];
-  L.push('Below is the transcript of a meeting I recorded' + (m.title ? ` ("${m.title}")` : '') + '. Turn it into my to-do list.');
+  L.push('Below is the transcript of a meeting I recorded' + named(m) + '. Turn it into my to-do list.');
   L.push('');
   L.push('I am Filippo, an Italian notary (in the transcript I may appear as Filippo, Notaio or an unnamed Persona), and this is a meeting with clients or their advisers. Include every action item: things I or my office must do, things the client or other people must send or do, decisions to follow up on, and points to check in a document.');
   L.push('');
@@ -76,6 +76,7 @@ export function buildPrompt(m) {
   L.push('');
   L.push('Reply with ONLY a JSON object in a ```json code block, with no text before or after, shaped like this:');
   L.push('{"title": "a short name for this meeting, 3 to 6 words, about its main topic", "summary": ["...", "..."], "issues": [ ...one object per critical point... ], "tasks": [ ...one object per task... ]}');
+  L.push(TITLE_RULE);
   L.push('');
   L.push('"summary" is the summary of the meeting: 3 to 6 short sentences in plain Italian, each one a separate string. Say what was discussed, what was decided, and what is still open. No legal jargon beyond what was said, nothing that was not said.');
   L.push('');
@@ -333,11 +334,15 @@ function contextLines(m, L) {
   }
 }
 const lineOf = (s, withTime) => `#${s.id}${withTime ? ' [' + fmtFull(s.start) + ']' : ''} P${s.spk + 1}${withTime && s.slide ? ' {doc ' + s.slide + '}' : ''}: ${s.text}`;
+// Only this message counts. With an empty or near-empty transcript Claude used to fill the title from the
+// sender's own memory and past chats (Francesco's work), so say it plainly, and only pass a title Filippo typed himself.
+const TITLE_RULE = '- "title": take it ONLY from what is said in this transcript (and the documents in this message). Never use your memory of me, my other chats, projects or files: they are not about this meeting. If the transcript is empty or has no real topic (only greetings, silence or noise), write exactly "Riunione senza contenuto". The same goes for the summary, the critical points and the to-dos: use only this message, and leave them empty if nothing was said.';
+const named = (m) => (m.title && m.titleManual ? ` ("${m.title}")` : '');
 // First line of every prompt: tells Filippo what this is, and lets the app spot it if it is pasted back by mistake.
 export const HEAD = 'NOTAIO · DOMANDA PER CLAUDE (incollala in Claude e invia; poi copia la risposta di Claude e incollala in Notaio)';
 // The app's own prompt, pasted back instead of Claude's reply?
 export const isOwnPrompt = (t) => /NOTAIO · DOMANDA PER CLAUDE/.test(t) || /^=== TRANSCRIPT ===$/m.test(t) || /^Below is the transcript of a meeting/m.test(t);
-const INTRO = (m) => 'Below is the transcript of a meeting in Italian' + (m.title ? ` ("${m.title}")` : '') + '. I am Filippo, an Italian notary. It was made by automatic speech recognition on a phone, which mis-hears a lot: words run together or split ("Arna Semblea" = "all\'assemblea"), similar-sounding words ("mesi" = "mezzi", "ascenti" = "assenti", "in formo" = "informo", "asionisti" = "azionisti", "sub delegue" = "subdeleghe"), names, numbers and legal terms.';
+const INTRO = (m) => 'Below is the transcript of a meeting in Italian' + named(m) + '. I am Filippo, an Italian notary. It was made by automatic speech recognition on a phone, which mis-hears a lot: words run together or split ("Arna Semblea" = "all\'assemblea"), similar-sounding words ("mesi" = "mezzi", "ascenti" = "assenti", "in formo" = "informo", "asionisti" = "azionisti", "sub delegue" = "subdeleghe"), names, numbers and legal terms.';
 
 // Text-only correction for the earlier parts of a very long meeting.
 export function buildFixPrompt(m, part, of) {
@@ -369,6 +374,7 @@ export function buildAllPrompt(m, part = 0, of = 1) {
   L.push('');
   L.push('JOB 3 and 4, DATI: a JSON object with the title, the summary, the critical points and my to-do list.');
   L.push('{"title": "a short name for this meeting, 3 to 6 words, about its main topic", "summary": ["...", "..."], "issues": [{"issue": "...", "prompt": "..."}], "tasks": [{"task": "...", "slide": 7, "time": "00:12:34", "owner": "...", "requested_by": "...", "quote": "..."}]}');
+  L.push(TITLE_RULE);
   L.push('- "summary": 3 to 6 short sentences in plain Italian. What was discussed, what was decided, what is still open. Nothing that was not said.');
   L.push('- "issues": the critical points: legal doubts, risks, things that do not add up, open questions that need study before the deed. "issue" is one short Italian sentence; "prompt" is a complete question in Italian I can send to Claude to study it (who is involved, the facts from the meeting, exactly what I need to know). Empty list if none. Do not invent problems.');
   L.push('- "tasks": every action item for me (I am Filippo, the notary; I may appear as Filippo, Notaio or an unnamed Persona), my office, the clients or anyone else: things to do, send, check or follow up. One task per distinct action, starting with a verb. "time" is copied exactly from the [hh:mm:ss] of the line where it is first raised. "slide" is the number of the document it is about, or null; the {doc N} tag on a line is only the app\'s guess. "owner" and "requested_by" are names, roles or Persona N, or null. "quote" is a few words actually said.');
@@ -395,7 +401,7 @@ export function buildAllPrompt(m, part = 0, of = 1) {
 }
 // After the text has been corrected: verbale, summary, critical points and to-dos only, text taken as final.
 export function buildUpdatePrompt(m) {
-  const L = [HEAD, 'Below is the transcript of a meeting in Italian' + (m.title ? ` ("${m.title}")` : '') + '. I am Filippo, an Italian notary.', ''];
+  const L = [HEAD, 'Below is the transcript of a meeting in Italian' + named(m) + '. I am Filippo, an Italian notary.', ''];
   L.push('This transcript has ALREADY BEEN CORRECTED and checked by me: treat it as final. Do not correct it, do not point out possible errors or doubtful words, do not comment on its quality. Words followed by [?] are still uncertain: keep them as they are, followed by [?].');
   L.push('Do these jobs and reply in Italian with the sections exactly as shown at the end.');
   L.push('');
@@ -407,6 +413,7 @@ export function buildUpdatePrompt(m) {
   L.push('');
   L.push('JOB 2, DATI: a JSON object with the title, the summary, the critical points and my to-do list.');
   L.push('{"title": "a short name for this meeting, 3 to 6 words, about its main topic", "summary": ["...", "..."], "issues": [{"issue": "...", "prompt": "..."}], "tasks": [{"task": "...", "slide": 7, "time": "00:12:34", "owner": "...", "requested_by": "...", "quote": "..."}]}');
+  L.push(TITLE_RULE);
   L.push('- "summary": 3 to 6 short sentences in plain Italian. What was discussed, what was decided, what is still open. Nothing that was not said.');
   L.push('- "issues": the critical points: legal doubts, risks, things that do not add up, open questions that need study before the deed. "issue" is one short Italian sentence; "prompt" is a complete question in Italian I can send to Claude to study it (who is involved, the facts from the meeting, exactly what I need to know). Empty list if none. Do not invent problems.');
   L.push('- "tasks": every action item for me (I am Filippo, the notary; I may appear as Filippo, Notaio or an unnamed Persona), my office, the clients or anyone else: things to do, send, check or follow up. One task per distinct action, starting with a verb. "time" is copied exactly from the [hh:mm:ss] of the line where it is first raised. "slide" is the number of the document it is about, or null; the {doc N} tag on a line is only the app\'s guess. "owner" and "requested_by" are names, roles or Persona N, or null. "quote" is a few words actually said.');
