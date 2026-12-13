@@ -691,7 +691,7 @@ function tabRecord() {
       <div class="livesheet">
         <div id="recwarn"></div>
         ${deck ? `<div class="card" style="margin-top:0"><p class="small dim center" style="margin-top:0">Slide on screen (optional)</p>
-          <div class="stepper"><button data-act="slide-" aria-label="Previous slide">−</button><b id="cur">${S.curSlide ? 'Slide ' + S.curSlide : 'Not set'}</b><button data-act="slide+" aria-label="Next slide">+</button></div></div>` : ''}
+          <div class="stepper"><button data-act="slide-" aria-label="Previous slide">−</button><button class="curpg" id="cur" data-act="recpick" aria-label="Choose the slide">${curPageHtml()}</button><button data-act="slide+" aria-label="Next slide">+</button></div></div>` : ''}
         <h2 style="margin-top:4px">Slides snapped</h2>
         <div id="snaps">${snapsHtml(m) || '<p class="small dim">None yet. Tap Snap slide when a new slide is on screen.</p>'}</div>
         <p class="small dim center" style="margin-top:20px">${wake.supported ? 'The screen stays on while recording.' : ANDROID ? 'Set the screen timeout to the longest: this phone cannot keep the screen on automatically.' : 'Set Auto-Lock to Never: this iPhone cannot keep the screen on automatically.'} ${ANDROID ? 'Keep this app open and the screen on until you stop.' : 'Do not lock the phone or switch apps: iOS stops the microphone.'}</p>
@@ -762,6 +762,14 @@ function tabTranscript() {
   return `${S.job ? jobHtml() : ''}<p class="small dim">Tap a bubble to play from there. Tap a name to rename or fix the speaker, or the slide tag to correct it.</p>` + out;
 }
 
+// Page picker with a small preview of each page (number underneath).
+function pagePick(slides, act, attrs, sel) {
+  return `<div class="pick pages">${slides.map((s) => `<button class="pg${sel === s.n ? ' primary' : ''}" data-act="${act}" ${attrs} data-n="${s.n}">${slideThumb(s, 'pgimg')}<span>${s.n}</span></button>`).join('')}</div>`;
+}
+function curPageHtml() {
+  const s = S.curSlide ? getSlides(S.m).find((x) => x.n === S.curSlide) : null;
+  return S.curSlide ? `${slideThumb(s, 'pgimg')}<span>Slide ${S.curSlide}</span>` : `<span class="pgnone">Choose</span><span>Not set</span>`;
+}
 function slideThumb(s, cls = '') {
   return s && s.img ? `<img class="${cls}" data-blob="${s.img}" alt="">` : `<div class="ph ${cls}">${s ? esc((s.text || '').slice(0, 160)) : ''}</div>`;
 }
@@ -1314,6 +1322,8 @@ const actions = {
   rec: startRec, stop: stopRec,
   snap: openCamera,
   'slide+'() { stepSlide(1); }, 'slide-'() { stepSlide(-1); },
+  recpick() { if (!S.rec || !hasDeck(S.m)) return; sheet(`<h2>Which slide are you on?</h2>${pagePick(S.m.slides, 'recpick2', '', S.curSlide)}`); },
+  recpick2(el) { closeSheet(); if (S.rec) stepSlide(+el.dataset.n - (S.curSlide || 0)); },
   deck() {
     sheet(`<h2>Add the deck</h2>
       <button class="primary wide" data-act="deckfile">Choose a file (PDF or PowerPoint)</button>
@@ -1496,7 +1506,8 @@ const actions = {
   segslide(el) {
     const slides = getSlides(S.m);
     if (!slides.length) return toast('Import the deck or snap slide photos first');
-    sheet(`<h2>Which slide is this line about?</h2><div class="pick">${slides.map((s) => `<button data-act="segslide2" data-id="${el.dataset.id}" data-n="${s.n}">${s.n}</button>`).join('')}</div>
+    const cur = S.m.segments.find((x) => x.id == el.dataset.id);
+    sheet(`<h2>Which slide is this line about?</h2>${pagePick(slides, 'segslide2', `data-id="${el.dataset.id}"`, cur && cur.slide)}
       <p class="small dim">The following lines follow along until the next slide change.</p>`);
   },
   async segslide2(el) { const s = S.m.segments.find((x) => x.id == el.dataset.id); s.slide = +el.dataset.n; s.slideManual = true; linkSlides(S.m); await save(); closeSheet(); render(); },
@@ -1518,7 +1529,7 @@ const actions = {
         <p class="small dim">Wrong moment? Play the recording to where this slide comes up, pause, then:</p>
         <button class="wide" data-act="snapmove" data-t="${k.t}">Move this photo to ${fmtTime(audio.currentTime || 0)}</button>
         ${m.marks.filter((x) => x.img).length > 1 ? `<button class="wide" data-act="snapmove" data-t="${k.t}" data-all="1">Move it there and shift all photos by the same amount</button>` : ''}`}
-      ${hasDeck(m) ? `<p class="small dim">Which slide of the deck is this?</p><div class="pick">${m.slides.map((s) => `<button class="${k.slide === s.n ? 'primary' : ''}" data-act="snapslide" data-t="${k.t}" data-n="${s.n}">${s.n}</button>`).join('')}</div>` : ''}
+      ${hasDeck(m) ? `<p class="small dim">Which slide of the deck is this?</p>${pagePick(m.slides, 'snapslide', `data-t="${k.t}"`, k.slide)}` : ''}
       <button class="wide danger" data-act="snapdel" data-t="${k.t}">Delete photo</button>`);
   },
   async snapmove(el) {
@@ -1628,7 +1639,7 @@ function stepSlide(d) {
   if (n === S.curSlide) return;
   S.curSlide = n;
   m.marks.push({ t: S.rec.seconds, slide: n }); save();
-  const el = $('#cur'); if (el) el.textContent = 'Slide ' + n;
+  const el = $('#cur'); if (el) { el.innerHTML = curPageHtml(); hydrate(el); }
 }
 
 async function copy(text) {

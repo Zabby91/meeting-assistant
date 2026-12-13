@@ -559,10 +559,10 @@ function taskInner(m, tasks, v, isMe, local) {
     for (const n of nums) {
       const sl = slides.find((x) => x.n === n), ys = tasks.filter((t) => t.slide === n).sort((p, q) => (p.t ?? 1e9) - (q.t ?? 1e9));
       const thumb = sl && sl.img ? `<img class="atthumb" data-blob="${sl.img}" alt="">` : `<span class="atthumb ph">${n}</span>`;
-      inner += sub(`Documento ${n}${sl && sl.title && !/^slide \d+$/i.test(sl.title) && sl.source !== 'photo' ? ' · ' + esc(sl.title) : ''} ›`, ys.length, thumb, `role="button" data-act="${local ? 'viewslide' : 'slidein'}" data-mid="${m.id}" data-n="${n}"`) + ys.map((t) => row(t, { slide: false })).join('');
+      inner += sub(`Pagina ${n}${sl && sl.title && !/^slide \d+$/i.test(sl.title) && sl.source !== 'photo' ? ' · ' + esc(sl.title) : ''} ›`, ys.length, thumb, `role="button" data-act="${local ? 'viewslide' : 'slidein'}" data-mid="${m.id}" data-n="${n}"`) + ys.map((t) => row(t, { slide: false })).join('');
     }
     const other = tasks.filter((t) => !t.slide);
-    if (other.length) inner += sub('Senza documento', other.length) + other.map((t) => row(t, { slide: false })).join('');
+    if (other.length) inner += sub('Senza pagina', other.length) + other.map((t) => row(t, { slide: false })).join('');
   } else {
     const groups = new Map();
     for (const t of tasks) { const k = isMe(t.owner) ? 'Tu' : t.owner.trim(); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); }
@@ -576,7 +576,7 @@ function taskInner(m, tasks, v, isMe, local) {
   return inner;
 }
 const meChecker = (voices) => { const meName = (voices.find((x) => x.me) || {}).name; return (o) => !o || /^(me|you|io|tu|notaio|il notaio|filippo)$/i.test(o) || (meName && o.toLowerCase() === meName.toLowerCase()); };
-const viewSwitch = (v) => `<div class="atviews">${[['time', 'Ora', ICON.clock], ['slide', 'Documento', ICON.slide], ['person', 'Persona', ICON.person]].map(([k, l, ic]) => `<button class="${v === k ? 'on' : ''}" data-act="atview" data-v="${k}">${ic}${l}</button>`).join('')}</div>`;
+const viewSwitch = (v) => `<div class="atviews">${[['time', 'Ora', ICON.clock], ['slide', 'Pagina', ICON.slide], ['person', 'Persona', ICON.person]].map(([k, l, ic]) => `<button class="${v === k ? 'on' : ''}" data-act="atview" data-v="${k}">${ic}${l}</button>`).join('')}</div>`;
 
 const atClosed = () => { try { return new Set(JSON.parse(localStorage.getItem('atClosed') || '[]')); } catch { return new Set(); } };
 async function renderAllTasks() {
@@ -786,8 +786,8 @@ function tabRecord() {
       <div class="meter"><i id="meter"></i></div>
       <div class="livesheet">
         <div id="recwarn"></div>
-        ${deck ? `<div class="card" style="margin-top:0"><p class="small dim center" style="margin-top:0">Pagina di cui si parla (facoltativo)</p>
-          <div class="stepper"><button data-act="slide-" aria-label="Pagina precedente">−</button><b id="cur">${S.curSlide ? 'Pagina ' + S.curSlide : 'Nessuna'}</b><button data-act="slide+" aria-label="Pagina successiva">+</button></div></div>` : ''}
+        ${deck ? `<div class="card" style="margin-top:0"><p class="small dim center" style="margin-top:0">Pagina di cui si parla (facoltativo). Tocca l'anteprima per sceglierla.</p>
+          <div class="stepper"><button data-act="slide-" aria-label="Pagina precedente">−</button><button class="curpg" id="cur" data-act="recpick" aria-label="Scegli la pagina">${curPageHtml()}</button><button data-act="slide+" aria-label="Pagina successiva">+</button></div></div>` : ''}
         <h2 style="margin-top:4px">Documenti fotografati</h2>
         <div id="snaps">${snapsHtml(m) || '<p class="small dim">Tocca Foto documento per fotografare una pagina.</p>'}</div>
         <p class="small dim center" style="margin-top:20px">${wake.supported ? 'Lo schermo resta acceso durante la registrazione.' : ANDROID ? 'Imposta lo spegnimento dello schermo al massimo: questo telefono non riesce a tenerlo acceso da solo.' : 'Imposta Blocco automatico su Mai: questo iPhone non riesce a tenere lo schermo acceso da solo.'} ${ANDROID ? 'Tieni l\'app aperta e lo schermo acceso fino alla fine.' : 'Non bloccare il telefono e non cambiare app: iOS ferma il microfono.'}</p>
@@ -829,7 +829,7 @@ function tabRecord() {
     ${!deck ? `<button class="wide" data-act="deck">Carica un documento (PDF / PPTX)</button>` : ''}`;
 }
 
-function slideChip(s) { return `<button class="sl ${s.slide ? '' : 'none'}" data-act="segslide" data-id="${s.id}">${s.slide ? 'Doc. ' + s.slide : '+ doc.'}</button>`; }
+function slideChip(s) { return `<button class="sl ${s.slide ? '' : 'none'}" data-act="segslide" data-id="${s.id}">${s.slide ? 'Pag. ' + s.slide : '+ pagina'}</button>`; }
 
 // Put Claude's corrected lines into the transcript (originals kept for undo). Lines marked [—] were invented on silence.
 function applyFix(m, map) {
@@ -906,7 +906,7 @@ function tabTranscript() {
     let h = '';
     if (s.slide && s.slide !== prevSlide) {
       const sl = slides.find((x) => x.n === s.slide);
-      h += `<button class="slidecard" data-act="viewslide" data-n="${s.slide}">${sl && sl.img ? `<img data-blob="${sl.img}" alt="">` : `<div class="ph">${sl ? esc((sl.text || '').slice(0, 160)) : ''}</div>`}Documento ${s.slide}${sl && sl.source !== 'photo' && sl.title ? ' · ' + esc(sl.title) : ''}</button>`;
+      h += `<button class="slidecard" data-act="viewslide" data-n="${s.slide}">${sl && sl.img ? `<img data-blob="${sl.img}" alt="">` : `<div class="ph">${sl ? esc((sl.text || '').slice(0, 160)) : ''}</div>`}Pagina ${s.slide}${sl && sl.source !== 'photo' && sl.title ? ' · ' + esc(sl.title) : ''}</button>`;
       prevSpk = null;
     }
     prevSlide = s.slide || prevSlide;
@@ -927,6 +927,14 @@ function tabTranscript() {
   return sw + `${S.job ? jobHtml() : ''}${fixBar}<p class="small dim">Tocca una frase per riascoltarla. Tocca un nome per cambiarlo.</p>` + out;
 }
 
+// Page picker with a small preview of each page (number underneath).
+function pagePick(slides, act, attrs, sel) {
+  return `<div class="pick pages">${slides.map((s) => `<button class="pg${sel === s.n ? ' primary' : ''}" data-act="${act}" ${attrs} data-n="${s.n}">${slideThumb(s, 'pgimg')}<span>${s.n}</span></button>`).join('')}</div>`;
+}
+function curPageHtml() {
+  const s = S.curSlide ? getSlides(S.m).find((x) => x.n === S.curSlide) : null;
+  return S.curSlide ? `${slideThumb(s, 'pgimg')}<span>Pagina ${S.curSlide}</span>` : `<span class="pgnone">Scegli</span><span>Nessuna</span>`;
+}
 function slideThumb(s, cls = '') {
   return s && s.img ? `<img class="${cls}" data-blob="${s.img}" alt="">` : `<div class="ph ${cls}">${s ? esc((s.text || '').slice(0, 160)) : ''}</div>`;
 }
@@ -1253,7 +1261,7 @@ const actions = {
       <textarea id="te-text" rows="4" style="width:100%">${esc(t.text)}</textarea>
       <p class="small dim" style="margin-bottom:4px">Chi deve farla (vuoto se sei tu)</p>
       <input type="text" id="te-owner" value="${esc(t.owner || '')}" autocomplete="off">
-      ${nSlides ? `<p class="small dim" style="margin-bottom:4px">Numero del documento (vuoto se non riguarda un documento)</p><input type="number" id="te-slide" inputmode="numeric" min="1" max="${nSlides}" value="${t.slide || ''}">` : ''}
+      ${nSlides ? `<p class="small dim" style="margin-bottom:4px">Numero della pagina (vuoto se non riguarda una pagina)</p><input type="number" id="te-slide" inputmode="numeric" min="1" max="${nSlides}" value="${t.slide || ''}">` : ''}
       <button class="primary wide" data-act="tasksave" data-mid="${m.id}" data-id="${t.id}">Salva</button>
       <button class="wide danger" data-act="taskdel" data-mid="${m.id}" data-id="${t.id}">Elimina to-do</button>
       <button class="ghost wide" data-act="closesheet">Annulla</button>`);
@@ -1490,6 +1498,8 @@ const actions = {
   rec: startRec, stop: stopRec,
   snap: openCamera,
   'slide+'() { stepSlide(1); }, 'slide-'() { stepSlide(-1); },
+  recpick() { if (!S.rec || !hasDeck(S.m)) return; sheet(`<h2>Di quale pagina si parla?</h2>${pagePick(S.m.slides, 'recpick2', '', S.curSlide)}`); },
+  recpick2(el) { closeSheet(); if (S.rec) stepSlide(+el.dataset.n - (S.curSlide || 0)); },
   deck() {
     sheet(`<h2>Aggiungi un documento</h2>
       <button class="primary wide" data-act="deckfile">Scegli un file (PDF o PowerPoint)</button>
@@ -1812,7 +1822,8 @@ const actions = {
   segslide(el) {
     const slides = getSlides(S.m);
     if (!slides.length) return toast('Prima carica un documento o fotografane uno');
-    sheet(`<h2>Di quale documento parla questa riga?</h2><div class="pick">${slides.map((s) => `<button data-act="segslide2" data-id="${el.dataset.id}" data-n="${s.n}">${s.n}</button>`).join('')}</div>
+    const cur = S.m.segments.find((x) => x.id == el.dataset.id);
+    sheet(`<h2>Di quale pagina parla questa riga?</h2>${pagePick(slides, 'segslide2', `data-id="${el.dataset.id}"`, cur && cur.slide)}
       <p class="small dim">Vale anche per le frasi che seguono.</p>`);
   },
   async segslide2(el) { const s = S.m.segments.find((x) => x.id == el.dataset.id); s.slide = +el.dataset.n; s.slideManual = true; linkSlides(S.m); await save(); closeSheet(); render(); },
@@ -1821,7 +1832,7 @@ const actions = {
     const m = S.m, n = +el.dataset.n, s = getSlides(m).find((x) => x.n === n);
     const first = hasDeck(m) ? m.slideFirst?.[n] : s?.t;
     const ts = (m.tasks || []).filter((t) => t.slide === n);
-    sheet(`<h2>Documento ${n}${s && s.source !== 'photo' ? ': ' + esc(s.title) : ''}</h2>${s ? (s.img ? `<img class="full" data-blob="${s.img}" alt="">` : `<div class="card small" style="white-space:pre-line">${esc(s.text)}</div>`) : '<p class="dim">Nessuna immagine per questo documento.</p>'}
+    sheet(`<h2>Pagina ${n}${s && s.source !== 'photo' ? ': ' + esc(s.title) : ''}</h2>${s ? (s.img ? `<img class="full" data-blob="${s.img}" alt="">` : `<div class="card small" style="white-space:pre-line">${esc(s.text)}</div>`) : '<p class="dim">Nessuna immagine per questa pagina.</p>'}
       ${first !== undefined ? `<button class="primary wide" data-act="jumpclose" data-t="${first}">▶ Ascolta da ${fmtTime(first)}</button>` : ''}
       ${ts.map((t) => `<div class="task"><div class="grow">${esc(t.text)}</div>${t.t !== null ? `<button class="jump" data-act="jumpclose" data-t="${Math.max(0, t.t - 3)}">▶ ${fmtTime(t.t)}</button>` : ''}</div>`).join('')}
       ${s && s.source === 'photo' ? `<button class="wide" data-act="viewsnap" data-t="${s.t}">Sposta o elimina questa foto</button>` : ''}`);
@@ -1834,7 +1845,7 @@ const actions = {
         <p class="small dim">Momento sbagliato? Vai al punto giusto della registrazione, metti in pausa, poi:</p>
         <button class="wide" data-act="snapmove" data-t="${k.t}">Sposta questa foto a ${fmtTime(audio.currentTime || 0)}</button>
         ${m.marks.filter((x) => x.img).length > 1 ? `<button class="wide" data-act="snapmove" data-t="${k.t}" data-all="1">Spostala lì e sposta tutte le foto dello stesso intervallo</button>` : ''}`}
-      ${hasDeck(m) ? `<p class="small dim">Quale pagina del documento è?</p><div class="pick">${m.slides.map((s) => `<button class="${k.slide === s.n ? 'primary' : ''}" data-act="snapslide" data-t="${k.t}" data-n="${s.n}">${s.n}</button>`).join('')}</div>` : ''}
+      ${hasDeck(m) ? `<p class="small dim">Quale pagina è?</p>${pagePick(m.slides, 'snapslide', `data-t="${k.t}"`, k.slide)}` : ''}
       <button class="wide danger" data-act="snapdel" data-t="${k.t}">Elimina la foto</button>`);
   },
   async snapmove(el) {
@@ -1952,7 +1963,7 @@ function stepSlide(d) {
   if (n === S.curSlide) return;
   S.curSlide = n;
   m.marks.push({ t: S.rec.seconds, slide: n }); save();
-  const el = $('#cur'); if (el) el.textContent = 'Slide ' + n;
+  const el = $('#cur'); if (el) { el.innerHTML = curPageHtml(); hydrate(el); }
 }
 
 // The documents of the chosen to-dos as files, to hand to Claude: the uploaded PDF when we have it, otherwise the page photos.
