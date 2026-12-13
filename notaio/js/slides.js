@@ -12,6 +12,15 @@ async function canvasBlob(canvas, q = 0.72) {
   return new Promise((res) => canvas.toBlob(res, 'image/jpeg', q));
 }
 
+// Keep the file as it was uploaded, so it can be handed to Claude later (share sheet or download).
+async function keepOriginal(m, file) {
+  try {
+    if (file.size > 60e6) { await db.deleteBlob(`${m.id}/deck`); m.deckFile = null; return; }
+    await db.putBlob(`${m.id}/deck`, file);
+    m.deckFile = { key: `${m.id}/deck`, name: file.name, type: file.type || (/\.pptx$/i.test(file.name) ? 'application/vnd.openxmlformats-officedocument.presentationml.presentation' : 'application/pdf'), size: file.size };
+  } catch (e) { console.warn('could not keep the original document', e); m.deckFile = null; }
+}
+
 export async function importPdf(m, file, onProgress = () => {}) {
   const pdfjs = await import('../vendor/pdf.min.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc = new URL('../vendor/pdf.worker.min.mjs', import.meta.url).href;
@@ -48,6 +57,7 @@ export async function importPdf(m, file, onProgress = () => {}) {
   }
   await doc.destroy();
   m.slides = slides; m.deckName = file.name;
+  await keepOriginal(m, file);
   await db.putMeeting(m);
 }
 
@@ -84,6 +94,7 @@ export async function importPptx(m, file) {
   }
   if (!slides.length) throw new Error('Nessuna pagina trovata in questo file.');
   m.slides = slides; m.deckName = file.name;
+  await keepOriginal(m, file);
   await db.putMeeting(m);
 }
 
