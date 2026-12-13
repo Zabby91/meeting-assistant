@@ -539,6 +539,7 @@ async function renderAllTasks() {
     </div>
     ${body || `<p class="dim center" style="margin-top:40px">${done ? 'Everything is done.' : 'No tasks yet. They appear here once a meeting has a to-do list.'}</p>`}
     ${open ? `<button class="primary wide" data-act="multiprompt">Ask Claude to do several tasks</button>` : ''}
+    <button class="wide addtodo" data-act="taskadd">+ Add a to-do</button>
     ${done ? `<button class="wide" data-act="showdone">${S.showDone ? 'Hide done tasks' : `Show ${done} done task${done === 1 ? '' : 's'}`}</button>` : ''}</div>`;
   hydrate();
 }
@@ -797,25 +798,30 @@ function tabSlides() {
   return h;
 }
 
+// To-dos added by hand survive a new list from Claude.
+const withManual = (prev, tasks) => { let id = tasks.reduce((a, x) => Math.max(a, x.id), 0); return [...tasks, ...prev.filter((x) => x.manual).map((x) => ({ ...x, id: ++id }))]; };
+
 function tabTasks() {
   const m = S.m;
-  if (!(m.segments || []).length) return `<p class="dim center" style="margin-top:40px">Transcribe the meeting first, then come back here.</p>`;
+  const noText = !(m.segments || []).length;
+  if (noText && !(m.tasks || []).length) return `<p class="dim center" style="margin-top:40px">Transcribe the meeting to get the to-do list from Claude.</p><button class="wide addtodo" data-act="taskadd">+ Add a to-do</button>`;
   const has = (m.tasks || []).length > 0;
   const stepsHtml = `<div class="steps">
     <div class="card"><b>Copy the meeting for Claude</b><p class="small dim">Copies the transcript, speakers and slide list with instructions.</p><button class="primary wide" data-act="copyprompt">Copy prompt</button></div>
     <div class="card"><b>Paste it into Claude</b><p class="small dim">Open a new chat, paste, send. Then copy Claude's whole reply.</p><a href="https://claude.ai/new" target="_blank" rel="noopener"><button class="wide">Open Claude</button></a></div>
     <div class="card"><b>Paste Claude's reply here</b><textarea id="reply" placeholder="Paste Claude's reply"></textarea>
       <div class="row"><button data-act="pastereply">Paste</button><button class="primary grow" data-act="parsereply">Create to-do list</button></div></div></div>`;
-  if (!has) return stepsHtml;
+  if (!has) return `<p class="small dim center">Write a task by hand, or get the list from Claude.</p><button class="wide addtodo" data-act="taskadd">+ Add a to-do</button>` + stepsHtml;
   const slides = getSlides(m);
   const open = m.tasks.filter((t) => !t.done).length;
   // Same look as Open Tasks: one card, ordered by Time, Slide or Person (shared switch).
   const v = atViewNow(), isMe = meChecker(S.voices || []);
   return `<div class="mtasks"><div class="mthead"><div class="atcount"><big>${open}</big><span>open of ${m.tasks.length}<small>Tap a slide to see it, a time to hear it</small></span></div>${viewSwitch(v)}</div>
     <div class="atgroup">${taskInner(m, m.tasks, v, isMe, true)}</div></div>
+    <button class="wide addtodo" data-act="taskadd">+ Add a to-do</button>
     <button class="primary wide" data-act="multiprompt">Ask Claude to do several tasks</button>
     <button class="wide" data-act="copytasks">Copy to-do list as text</button>
-    <details><summary class="dim small" style="padding:10px 0">Redo the to-do list</summary>${stepsHtml}</details>`;
+    ${noText ? '' : `<details><summary class="dim small" style="padding:10px 0">Redo the to-do list</summary>${stepsHtml}</details>`}`;
 }
 
 // ---- recording ----------------------------------------------------------------
@@ -1077,6 +1083,44 @@ const actions = {
   allmeetings() { S.view = 'allmeetings'; S.mfilter = ''; render(); window.scrollTo(0, 0); },
   showdone() { S.showDone = !S.showDone; render(); },
   async opentasks(el) { await actions.open(el); S.tab = 'tasks'; render(); },
+  // Add a to-do by hand (meeting Tasks tab, or Open tasks with a meeting picker). Marked manual so a new Claude list keeps it.
+  async taskadd(el) {
+    const local = S.view === 'meeting' && S.m;
+    const ms = local ? [S.m] : (await db.listMeetings()).sort((a, b) => b.createdAt - a.createdAt);
+    if (!ms.length) return toast('Create a meeting first');
+    const m = ms[0], nSlides = getSlides(m).length, dur = m.duration || 0;
+    const now = local && audio.src && audio.currentTime > 0 ? fmtTime(audio.currentTime) : '';
+    sheet(`<h2>New to-do</h2>
+      ${local ? '' : `<p class="small dim" style="margin-bottom:4px">Meeting</p><select id="te-meet" style="width:100%">${ms.map((x) => `<option value="${x.id}">${esc(x.title)}</option>`).join('')}</select>`}
+      <p class="small dim" style="margin-bottom:4px">What to do</p>
+      <textarea id="te-text" rows="3" style="width:100%"></textarea>
+      <p class="small dim" style="margin-bottom:4px">Who should do it (leave empty for you)</p>
+      <input type="text" id="te-owner" autocomplete="off">
+      ${local && nSlides ? `<p class="small dim" style="margin-bottom:4px">Slide number (empty if it is not about a slide)</p><input type="number" id="te-slide" inputmode="numeric" min="1" max="${nSlides}">` : ''}
+      ${local && dur ? `<p class="small dim" style="margin-bottom:4px">Moment in the recording (empty for none)</p><input type="text" id="te-time" inputmode="numeric" placeholder="12:34" value="${now}" autocomplete="off">` : ''}
+      <button class="primary wide" data-act="taskaddsave">Add</button>
+      <button class="ghost wide" data-act="closesheet">Cancel</button>`);
+    setTimeout(() => $('#te-text')?.focus(), 250);
+  },
+  async taskaddsave() {
+    const local = S.view === 'meeting' && S.m;
+    const m = local ? S.m : await db.getMeeting($('#te-meet').value); if (!m) return;
+    const text = $('#te-text').value.trim(); if (!text) return toast('The task needs some text');
+    let t = null;
+    const tv = ($('#te-time')?.value || '').trim();
+    if (tv) {
+      const p = tv.split(/[:.,]/).map((x) => parseInt(x, 10));
+      if (!p.length || p.some((x) => !Number.isFinite(x) || x < 0)) return toast('Write the moment as 12:34');
+      t = p.reduce((a, x) => a * 60 + x, 0); if (p.length === 1) t *= 60;
+      t = Math.min(t, m.duration || t);
+    }
+    let slide = null;
+    if ($('#te-slide')) { const n = parseInt($('#te-slide').value, 10); slide = Number.isFinite(n) && n >= 1 && n <= getSlides(m).length ? n : null; }
+    m.tasks = m.tasks || [];
+    const id = m.tasks.reduce((a, x) => Math.max(a, x.id), 0) + 1;
+    m.tasks.push({ id, text, slide, t, owner: $('#te-owner').value.trim() || null, by: null, quote: null, done: false, manual: true });
+    await db.putMeeting(m); closeSheet(); toast('Task added'); render();
+  },
   // Tap a task's text to change it (works inside a meeting and in Open tasks).
   async taskedit(el) {
     const local = S.view === 'meeting' && S.m && S.m.id === el.dataset.mid;
@@ -1563,12 +1607,12 @@ const actions = {
   async pastereply() { try { $('#reply').value = await navigator.clipboard.readText(); } catch { toast('Long-press in the box and choose Paste'); } },
   async parsereply() {
     const txt = $('#reply').value.trim(); if (!txt) return toast('Paste Claude\'s reply first');
-    const prev = S.m.tasks || []; S.m.tasks = [];
+    const prev0 = S.m.tasks || [], prev = prev0.filter((x) => !x.manual); S.m.tasks = [];
     const tasks = parseReply(txt, S.m);
-    if (!tasks.length) { S.m.tasks = prev; return toast('Could not find tasks in that text. Copy Claude\'s whole reply and try again.', 4500); }
-    if (prev.length && !confirm(`Replace the current ${prev.length} tasks with ${tasks.length} new ones?`)) { S.m.tasks = prev; return; }
+    if (!tasks.length) { S.m.tasks = prev0; return toast('Could not find tasks in that text. Copy Claude\'s whole reply and try again.', 4500); }
+    if (prev.length && !confirm(`Replace the current ${prev.length} tasks with ${tasks.length} new ones? Tasks you wrote by hand stay.`)) { S.m.tasks = prev0; return; }
     const ct = titleFromReply(txt); if (ct && !S.m.titleManual) { S.m.title = ct; S.m.titleFrom = 'claude'; }
-    S.m.tasks = tasks; await save(); toast(tasks.length + ' tasks created'); render(); window.scrollTo(0, 0);
+    S.m.tasks = withManual(prev0, tasks); await save(); toast(tasks.length + ' tasks created'); render(); window.scrollTo(0, 0);
   },
   async toggle(el) { const t = S.m.tasks.find((x) => x.id == el.dataset.id); t.done = el.checked; await save(); el.closest('.task').classList.toggle('done', t.done); },
   // Pick several tasks and copy one prompt that asks Claude to handle them together.
