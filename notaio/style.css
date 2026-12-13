@@ -961,3 +961,24 @@ button.mtile.sel { box-shadow: inset 0 0 0 2px var(--acc-t); }
 .sgsteps { margin: 10px 0 12px; padding-left: 22px; line-height: 1.5; } .sgsteps li { margin-bottom: 8px; }
 body button[data-act="samsung"]:not(.mcard):not(.mnext) { background:#A3232C!important; color:#fff!important; box-shadow:none!important; border:0!important }
 body button.wide:not(.primary)[data-act="process"] { background:rgba(200,32,46,.18)!important; color:#F08A90!important }
+
+/* ---- Text fit pass (2026-12-13): no text runs past, or sits against, the edge of its button or card ---- */
+body { overflow-wrap: break-word; }
+.grow, .athead .grow, .meeting .grow, .bt > span, .nb > span { min-width: 0; }
+.athead b, .bhead h1, .mhead h1, .bsub, .msub, .phero, .meeting b, .mcard b, #sheet-body h2, #sheet-body h3 { overflow-wrap: anywhere; }
+.athead .n { flex: none; }
+/* coloured chips and pills that had no side padding */
+.seg .meta button.t { padding: 2px 7px; border-radius: 7px; }
+button.link { padding: 8px 12px; border-radius: 12px; }
+.atopen { padding: 9px 14px; margin: 4px 0 8px; }
+#mplist label.task { padding-right: 12px !important; padding-left: 10px !important; }
+#sheet-body .pchips button:first-child { flex: 1.7 !important; }
+.atsub .av { font-size: 9px; letter-spacing: -.02em; }
+/* narrow phones */
+@media (max-width: 350px) {
+  .bt.rec { gap: 8px; padding-left: 12px; padding-right: 10px; }
+  .bt.rec .bplay { width: 36px; height: 36px; }
+  #sheet-body .vcard .vbtns { gap: 5px; }
+  #sheet-body .vcard .vbtns button { font-size: 12px; gap: 3px; }
+  .bhead h1 { font-size: 27px; }
+}
