@@ -956,3 +956,8 @@ button.mtile.sel { box-shadow: inset 0 0 0 2px var(--acc-t); }
 .stepper .curpg { width: 96px; padding: 6px; display: flex; flex-direction: column; align-items: stretch; gap: 4px; border-radius: 12px; font-size: 15px; font-weight: 600; height: auto; }
 .stepper .curpg .pgimg { aspect-ratio: 3 / 4; }
 .stepper .curpg .pgnone { display: flex; align-items: center; justify-content: center; aspect-ratio: 3 / 4; border: 1px dashed currentColor; border-radius: 7px; opacity: .5; font-weight: 500; font-size: 13px; }
+
+/* Samsung recorder guide */
+.sgsteps { margin: 10px 0 12px; padding-left: 22px; line-height: 1.5; } .sgsteps li { margin-bottom: 8px; }
+body button[data-act="samsung"]:not(.mcard):not(.mnext) { background:#A3232C!important; color:#fff!important; box-shadow:none!important; border:0!important }
+body button.wide:not(.primary)[data-act="process"] { background:rgba(200,32,46,.18)!important; color:#F08A90!important }

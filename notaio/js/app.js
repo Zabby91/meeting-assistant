@@ -6,7 +6,7 @@ import { autoTitle, titleFromReply, summaryFromReply } from './title.js';
 import { makeBackup, inspectBackup, restoreBackup } from './backup.js';
 import { initSync, syncNow, syncState, setSync, signIn, fetchAudio, NeedSignInError } from './sync.js';
 import { listModels, deleteModels, meetingSizes, deleteOrphans } from './storage.js';
-import { wordsFromTsrp, segmentsFromWords, alignPastedText } from './transcript-import.js';
+import { wordsFromTsrp, segmentsFromWords, alignPastedText, parseLabeled } from './transcript-import.js';
 import { transcribeMeeting, resetWorker, asrModel } from './transcribe.js';
 import { detectSpeakers } from './speakers.js';
 import { reviewClips, clipPcm, applyReview, identifySpeakers, rememberSpeaker, enrollSample, MATCH } from './voices.js';
@@ -641,6 +641,7 @@ function portalHtml(m, wide) {
   ];
   let next = '';
   if (S.job) next = jobHtml();
+  else if (!has && m.samples && !m.textOnly && ANDROID && !(m.transcribedSamples > 0)) next = `<button class="mnext rec" data-act="samsung"><b>Trascrizione precisa</b><small>Con il Registratore Samsung: italiano corretto e chi parla</small></button>`;
   else if (!has && m.samples && !m.textOnly) next = `<button class="mnext rec" data-act="process"><b>${(m.transcribedSamples || 0) > 0 ? `Riprendi la trascrizione (${Math.round((m.transcribedSamples / m.samples) * 100)}%)` : 'Trascrivi ora'}</b><small>Il telefono scrive la trascrizione della riunione</small></button>`;
   else if (has && !done) next = `<button class="mnext ai" data-act="allsheet"><b>✦ Fai tutto con Claude</b><small>Trascrizione, verbale, riassunto e to-do in un colpo</small></button>`;
   else if (has && nd) next = `<button class="mnext soft" data-act="doubtgo"><b>${nd} ${nd === 1 ? 'parola da controllare' : 'parole da controllare'}</b><small>Tocca, riascolta e correggi</small></button>`;
@@ -821,8 +822,12 @@ function tabRecord() {
     ${S.job ? jobHtml() : done
       ? `<div class="card"><b>Trascrizione pronta${m.transcriptSource === 'voicememos' ? ' (da Memo Vocali)' : m.transcriptSource === 'pasted' ? (m.approxTimes ? ' (incollato, orari approssimativi)' : ' (incollato)') : ''}</b><p class="dim small">${m.segments.length} righe · ${Object.keys(m.speakers || {}).length || 1} persone riconosciute${m.asrDevice ? ` · elaborato su ${m.asrDevice === 'webgpu' ? 'GPU' : (m.asrThreads || 1) + ' core'}` : ''}</p>
           <button class="primary wide" data-act="tab" data-tab="tasks">Crea la lista dei to-do</button></div>`
+      : ANDROID && !started ? `<button class="primary wide" data-act="samsung">Trascrizione precisa con il Registratore Samsung</button>
+         <button class="wide" data-act="pastetranscript">Incolla una trascrizione che ho già</button>
+         <button class="wide" data-act="process">Trascrivi su questo telefono (meno preciso)</button>`
       : `<button class="primary wide" data-act="process">${started ? `Riprendi la trascrizione (${Math.round((m.transcribedSamples / m.samples) * 100)}% fatto)` : 'Trascrivi ora'}</button>
          <p class="small dim center">Per riunioni lunghe, collega il caricatore.</p>
+         ${ANDROID ? '<button class="wide" data-act="samsung">Trascrizione precisa con il Registratore Samsung</button>' : ''}
          <button class="wide" data-act="pastetranscript">Incolla una trascrizione che ho già</button>`}
     ${m.lastError ? `<div class="warn">L'ultimo tentativo non è riuscito: ${esc(m.lastError)}</div>` : ''}
     ${S.job ? '' : `<button class="wide" data-act="addmore">Aggiungi altra registrazione</button>`}
@@ -1720,6 +1725,20 @@ const actions = {
   async copysummary() { await copy((S.m.summary || []).join('\n')); },
   async kind(el) { const k = el.dataset.k; S.m.kind = S.m.kind === k ? null : k; await save(); render(); },
   async install() { const p = installPrompt; if (!p) return; installPrompt = null; p.prompt(); try { await p.userChoice; } catch {} render(); },
+  // Samsung's own transcription (Galaxy AI, on the phone, Italian, with speakers) is far better than Whisper in the browser.
+  samsung() {
+    sheet(`<h2>Trascrizione precisa</h2>
+      <p class="small dim">Il Registratore vocale di Samsung trascrive in italiano molto meglio di questa app, riconosce chi parla e lavora sul telefono, senza internet.</p>
+      <ol class="sgsteps small">
+        <li><b>Registra</b> la riunione con l'app <b>Registratore vocale</b> di Samsung.</li>
+        <li>Apri la registrazione e tocca <b>Trascrivi</b>. Scegli <b>Italiano</b>.</li>
+        <li>Tocca <b>Condividi</b>, scegli <b>audio e trascrizione</b>, poi <b>Notaio</b>.</li>
+      </ol>
+      <p class="small dim">Se Notaio non compare: in Notaio importa l'audio, poi nel Registratore copia la trascrizione e qui tocca <b>Incolla una trascrizione</b>.</p>
+      <p class="small dim">La prima volta il telefono può chiedere di scaricare la lingua italiana: tocca Scarica. In Impostazioni › Galaxy AI puoi attivare "Elabora i dati solo sul dispositivo", così nulla esce dal telefono.</p>
+      <button class="primary wide" data-act="pastetranscript">Ho la trascrizione: incollala</button>
+      <button class="wide" data-act="closesheet">OK</button>`);
+  },
   pastetranscript() {
     sheet(`<h2>Incolla la trascrizione</h2><p class="small dim">${ANDROID ? 'Per esempio dal Registratore Samsung: apri la registrazione, mostra la trascrizione e condividila con Notaio (o copiala e incollala qui). Chi parla viene tenuto.' : 'Per esempio da Memo Vocali: apri la registrazione, tocca •••, Mostra trascrizione, poi Copia trascrizione.'} Se nella trascrizione non ci sono orari, ogni riga riceve un orario approssimativo.</p>
       <textarea id="pasted" placeholder="Incolla qui la trascrizione"></textarea>
@@ -2224,9 +2243,11 @@ async function importInto(m, f) {
     } else {
       wake.off(); toast('Audio importato', 1500);
       sheet(`<h2>Audio importato</h2><p class="small dim">Come vuoi ottenere la trascrizione?</p>
-        <button class="primary wide" data-act="process">Trascrivi su questo telefono</button>
+        ${ANDROID ? `<button class="primary wide" data-act="samsung">Trascrizione precisa con il Registratore Samsung</button>
         <button class="wide" data-act="pastetranscript">Incolla una trascrizione che ho già</button>
-        <p class="small dim">${ANDROID ? 'Suggerimento: se l\'app registratore ha già fatto la trascrizione, copiala e scegli Incolla: è più veloce.' : 'Suggerimento: le registrazioni di Memo Vocali con trascrizione vengono riconosciute da sole.'}</p>`);
+        <button class="wide" data-act="process">Trascrivi su questo telefono (meno preciso)</button>` : `<button class="primary wide" data-act="process">Trascrivi su questo telefono</button>
+        <button class="wide" data-act="pastetranscript">Incolla una trascrizione che ho già</button>
+        <p class="small dim">Suggerimento: le registrazioni di Memo Vocali con trascrizione vengono riconosciute da sole.</p>`}`);
     }
   }
   catch (err) { console.error(err); toast('Non riesco a leggere questo file audio: ' + (err?.message || err), 5000); }
@@ -2251,6 +2272,7 @@ async function receiveShare() {
   if (text.length >= 20) {
     if (file && m.segments?.length) return true; // the file already carried its own transcript
     closeSheet(); actions.pastetranscript(); $('#pasted').value = text;
+    if (file && m.samples && parseLabeled(text)) await actions.pastetranscript2(); // recorder transcript with speakers: use it at once
   }
   return true;
 }
