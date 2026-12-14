@@ -14,10 +14,28 @@ function open() {
       if (!db.objectStoreNames.contains('blobs')) db.createObjectStore('blobs');   // key: string -> Blob
       if (!db.objectStoreNames.contains('voices')) db.createObjectStore('voices', { keyPath: 'id' }); // saved voice prints
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      // iOS closes the connection when the app sits in the background for a while.
+      // Forget it so the next call opens a fresh one instead of failing.
+      db.onclose = () => { dbp = null; };
+      db.onversionchange = () => { db.close(); dbp = null; };
+      resolve(db);
+    };
+    req.onerror = () => { dbp = null; reject(req.error); };
   });
   return dbp;
+}
+
+// Start a transaction; if the saved connection was closed behind our back, reopen once and retry.
+async function transaction(names, mode = 'readonly') {
+  try {
+    return (await open()).transaction(names, mode);
+  } catch (e) {
+    if (e && e.name !== 'InvalidStateError') throw e;
+    dbp = null;
+    return (await open()).transaction(names, mode);
+  }
 }
 
 function wrap(req) {
@@ -28,8 +46,7 @@ function wrap(req) {
 }
 
 async function store(name, mode = 'readonly') {
-  const db = await open();
-  return db.transaction(name, mode).objectStore(name);
+  return (await transaction(name, mode)).objectStore(name);
 }
 
 // Sync bookkeeping: every saved change gets a time stamp and a nudge, deletions are remembered until synced.
@@ -89,9 +106,8 @@ export const db = {
 
   // Drop the decoded audio and the original file; the meeting record, deck pages and photos stay.
   async removeAudio(id) {
-    const d = await open();
+    const tx = await transaction(['chunks', 'blobs'], 'readwrite');
     await new Promise((resolve, reject) => {
-      const tx = d.transaction(['chunks', 'blobs'], 'readwrite');
       tx.objectStore('chunks').delete(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]));
       tx.objectStore('blobs').delete(id + '/orig');
       tx.oncomplete = resolve;
@@ -99,10 +115,9 @@ export const db = {
     });
   },
   async deleteMeeting(id, { fromSync } = {}) {
-    const d = await open();
     const m = await this.getMeeting(id);
+    const tx = await transaction(['meetings', 'chunks', 'blobs'], 'readwrite');
     await new Promise((resolve, reject) => {
-      const tx = d.transaction(['meetings', 'chunks', 'blobs'], 'readwrite');
       tx.objectStore('meetings').delete(id);
       tx.objectStore('chunks').delete(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER]));
       tx.objectStore('blobs').delete(IDBKeyRange.bound(id + '/', id + '/￿'));
