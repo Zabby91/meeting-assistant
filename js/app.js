@@ -598,6 +598,7 @@ function renderMeeting() {
       <h2 class="bsech">${S.rec ? 'Recording' : SEC[S.tab]}</h2><div class="bsub">${esc(m.title)}</div></div>${body()}</div>`;
   }
   hydrate();
+  if (S.tab === 'transcript') tsMount();
   nowId = null;
   if (S.tab === 'transcript' && P.id === m.id) markNow();
 }
@@ -760,8 +761,75 @@ function tabTranscript() {
       ${mine.map((t) => `<button class="taskchip" data-act="tab" data-tab="tasks"><i>✓</i>${esc(t.text)}</button>`).join('')}</div></div>`;
     return h;
   }).join('');
-  return `${S.job ? jobHtml() : ''}<p class="small dim">Tap a bubble to play from there. Tap a name to rename or fix the speaker, or the slide tag to correct it.</p>` + out;
+  return tsHtml() + `${S.job ? jobHtml() : ''}<p class="small dim">Tap a bubble to play from there. Tap a name to rename or fix the speaker, or the slide tag to correct it.</p>` + out;
 }
+
+// ---- transcript search: highlights every match in the bubbles, arrows step through them ----
+const TS = { q: '', id: null, i: 0, hits: [] };
+const SEARCH_ICO = '<svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>';
+// lower case and no accents, one character in for one character out, so positions still match the text
+const tsFold = (t) => { let o = ''; for (let k = 0; k < t.length; k++) { const c = t[k], d = (c.normalize('NFD')[0] || c).toLowerCase(); o += d.length === 1 ? d : c; } return o; };
+function tsHtml() {
+  return `<div class="tsearch"><span class="tsi">${SEARCH_ICO}</span><input type="search" id="tq" placeholder="Search the transcript" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Search the transcript">
+    <span class="tqn" id="tqn"></span><button class="tqb" data-act="tqprev" aria-label="Previous match"><svg class="i" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button><button class="tqb" data-act="tqnext" aria-label="Next match"><svg class="i" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button><button class="tqb tqx" data-act="tqclear" aria-label="Clear search">✕</button></div>`;
+}
+// After the transcript is drawn: put the bar in the sticky header and bring back the last search of this meeting.
+function tsMount() {
+  const bar = $('.tsearch'); if (!bar) return;
+  const top = $('.page > .top'); if (top) top.appendChild(bar);
+  if (TS.id !== S.m.id) Object.assign(TS, { q: '', id: S.m.id, i: 0 });
+  $('#tq').value = TS.q;
+  tsApply(false);
+}
+function tsApply(scroll) {
+  app.querySelectorAll('mark.tq').forEach((k) => { const p = k.parentNode; k.replaceWith(document.createTextNode(k.textContent)); p.normalize(); });
+  app.querySelectorAll('.seg.tqhit').forEach((e) => e.classList.remove('tqhit'));
+  TS.hits = [];
+  const q = tsFold(TS.q.trim());
+  const bar = $('.tsearch'); if (bar) bar.classList.toggle('on', !!TS.q);
+  if (q.length >= 2) {
+    for (const bub of app.querySelectorAll('.seg .bub')) {
+      const w = document.createTreeWalker(bub, NodeFilter.SHOW_TEXT), nodes = [];
+      while (w.nextNode()) nodes.push(w.currentNode);
+      let found = false;
+      for (const n of nodes) {
+        const f = tsFold(n.data), at = [];
+        for (let k = f.indexOf(q); k >= 0; k = f.indexOf(q, k + q.length)) at.push(k);
+        if (!at.length) continue;
+        found = true;
+        const frag = document.createDocumentFragment(); let last = 0;
+        for (const k of at) {
+          if (k > last) frag.appendChild(document.createTextNode(n.data.slice(last, k)));
+          const mk = document.createElement('mark'); mk.className = 'tq'; mk.textContent = n.data.slice(k, k + q.length);
+          frag.appendChild(mk); last = k + q.length;
+        }
+        if (last < n.data.length) frag.appendChild(document.createTextNode(n.data.slice(last)));
+        n.replaceWith(frag);
+      }
+      if (found) bub.closest('.seg').classList.add('tqhit');
+    }
+    TS.hits = [...app.querySelectorAll('mark.tq')];
+  }
+  if (TS.i >= TS.hits.length) TS.i = 0;
+  tsShow(scroll);
+}
+function tsShow(scroll) {
+  const n = $('#tqn'), q = TS.q.trim();
+  if (n) n.textContent = !q ? '' : q.length < 2 ? '' : TS.hits.length ? `${TS.i + 1} of ${TS.hits.length}` : 'No match';
+  if (n) n.classList.toggle('none', q.length >= 2 && !TS.hits.length);
+  app.querySelectorAll('mark.tq.cur').forEach((k) => k.classList.remove('cur'));
+  const k = TS.hits[TS.i]; if (!k) return;
+  k.classList.add('cur');
+  if (scroll) {
+    // centre the match in the space under the sticky header
+    const top = $('.page > .top'), h = top ? top.getBoundingClientRect().bottom : 0, r = k.getBoundingClientRect();
+    window.scrollBy({ top: r.top - h - (innerHeight - h) / 2 + r.height / 2, behavior: 'smooth' });
+    const box = k.closest('.msec'); if (box && box.scrollHeight > box.clientHeight) k.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+}
+function tsStep(d) { if (!TS.hits.length) return; TS.i = (TS.i + d + TS.hits.length) % TS.hits.length; tsShow(true); }
+document.addEventListener('input', (e) => { if (e.target.id === 'tq') { TS.q = e.target.value; TS.i = 0; tsApply(true); } });
+document.addEventListener('keydown', (e) => { if (e.target.id === 'tq' && e.key === 'Enter') { e.preventDefault(); tsStep(e.shiftKey ? -1 : 1); } });
 
 // Page picker with a small preview of each page (number underneath).
 function pagePick(slides, act, attrs, sel) {
@@ -1061,6 +1129,7 @@ async function redoSpeakers(count) {
 
 // ---- actions ------------------------------------------------------------------
 const actions = {
+  tqnext() { tsStep(1); }, tqprev() { tsStep(-1); }, tqclear() { TS.q = ''; TS.i = 0; $('#tq').value = ''; tsApply(false); },
   async new() {
     const m = { id: 'm' + Date.now().toString(36), title: 'Meeting ' + new Date().toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ' + new Date().toLocaleTimeString([], { timeStyle: 'short' }), createdAt: Date.now(), samples: 0, chunkOffsets: [], duration: 0, segments: [], speakers: {}, slides: [], marks: [], tasks: [], status: 'new' };
     S.voices = await db.listVoices().catch(() => []);
