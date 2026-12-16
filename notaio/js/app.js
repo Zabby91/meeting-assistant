@@ -162,7 +162,7 @@ async function ensureAudio2(silent) {
 async function jump(t, end = null) {
   S.clipEnd = null;
   if (!S.m || !S.m.samples || S.rec) return;
-  if (S.m._audioMissing) return toast('L\'audio è sull\'altro dispositivo. Apri il menu della riunione per scaricarlo da Google Drive', 4000);
+  if (S.m._audioMissing) return toast('L\'audio è sull\'altro dispositivo. Apri il menu della riunione per scaricarlo da OneDrive', 4000);
   if (S.m.textOnly) return toast('L\'audio di questa riunione è stato eliminato');
   // play() must start inside the tap on iOS, so kick it off before any long await when possible
   if (P.id !== S.m.id) await ensureAudio();
@@ -309,7 +309,7 @@ async function homeMenu(tab = S.menuTab || 'voices') {
     ${group('TRASCRIZIONE', [pick('model', 'wave', 'Qualità', MODELS, settings.model), pick('language', 'globe', 'Lingua', LANGS, settings.language), pick('neural', 'ppl', 'Riconoscimento persone', [['0', 'Base (immediato, nessun download)'], ['1', 'Migliore (modello voci, ~100 MB da scaricare)']], settings.neural ? '1' : '0')])}
     ${group('PRESTAZIONI', [toggle('gpu', 'Usa il chip grafico', 'Più veloce. Disattiva se la trascrizione non riesce'), toggle('coi', 'Più core', self.crossOriginIsolated ? 'Attivo' : settings.coi ? 'Parte dopo che l\'app si ricarica una volta' : 'Disattiva se la trascrizione non riesce')])}
     ${group('I TUOI DATI', [link('storage', 'disk', 'Spazio', usage ? `<small>${(usage / 1e6).toFixed(0)} MB in tutto, modelli compresi</small>` : ''),
-      link('syncsheet', 'cloud', 'Google Drive', ss.on ? `<small>${ss.error ? 'Da controllare' : ss.last ? `Sincronizzato ${ago(ss.last)}` : 'Attivo'}</small>` : '<small>Sincronizza tra i tuoi dispositivi</small>', `<span class="mstat ${ss.on ? (ss.error ? 'warn' : 'on') : ''}">${ss.on ? (ss.error ? '● Controlla' : '● Attivo') : 'No'}</span>`),
+      link('syncsheet', 'cloud', 'OneDrive', ss.on ? `<small>${ss.error ? 'Da controllare' : ss.last ? `Sincronizzato ${ago(ss.last)}` : 'Attivo'}</small>` : '<small>Sincronizza tra i tuoi dispositivi</small>', `<span class="mstat ${ss.on ? (ss.error ? 'warn' : 'on') : ''}">${ss.on ? (ss.error ? '● Controlla' : '● Attivo') : 'No'}</span>`),
       link('backup', 'box', 'Backup e ripristino')])}
     <p class="small dim mnote">Tutto resta su questo telefono.</p>`;
   sheet(`<h2>Menu</h2><div class="tabs menutabs"><button class="${tab === 'voices' ? 'on' : ''}" data-act="menutab" data-tab="voices">Voci${voices.length ? ` (${voices.length})` : ''}</button><button class="${tab === 'settings' ? 'on' : ''}" data-act="menutab" data-tab="settings">Impostazioni</button></div><div class="menubody">${body}</div>`);
@@ -332,7 +332,7 @@ const MI = {
 // Polished sheet pieces (design picks 2026-12-10): rows with icon, title, subtitle and chevron.
 const pAct = (act, ic, label, sub = '', cls = '', data = '') => `<button class="pact ${cls}" data-act="${act}" ${data}><span class="pai">${MI[ic]}</span><span class="mtx"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span>${cls.includes('danger') ? '' : '<span class="mchev">›</span>'}</button>`;
 
-// Home-screen app on iPhone: Google sign-in lasts an hour and renewing it needs a tap, so offer one on Home.
+// Home-screen app: when the Microsoft sign-in has run out (about a day), renewing it needs a tap, so offer one on Home.
 function syncPill() {
   let el = $('#syncpill');
   const show = S.view === 'home' && !S.rec && !S.job && syncState().needsTap && $('#sheet').hidden;
@@ -342,31 +342,31 @@ function syncPill() {
     el.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));z-index:15;border:0;border-radius:999px;padding:9px 16px;background:#8C1F26;color:#fff;font:600 14px Raleway,system-ui,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.4);width:auto';
     document.body.appendChild(el);
   }
-  el.textContent = '↻ Tocca per sincronizzare con Google Drive'; el.hidden = false;
+  el.textContent = '↻ Tocca per sincronizzare con OneDrive'; el.hidden = false;
 }
 function syncLabel() {
   const s = syncState();
-  if (!s.on || !s.signedInOnce) return 'Sincronizzazione con Google Drive: disattiva';
-  if (s.error) return 'Sincronizzazione con Google Drive: da controllare';
-  return `Sincronizzazione con Google Drive: attiva${s.last ? `, ultima ${ago(s.last)}` : ''}`;
+  if (!s.on || !s.signedInOnce) return 'OneDrive: spento';
+  if (s.error) return 'OneDrive: da controllare';
+  return `OneDrive: acceso${s.last ? `, ultimo salvataggio ${ago(s.last)}` : ''}`;
 }
 function ago(t) { const m = Math.round((Date.now() - t) / 60e3); return m < 1 ? 'adesso' : m < 60 ? `${m} min fa` : m < 1440 ? `${Math.round(m / 60)} h fa` : new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' }); }
 const syncHero = (title, sub) => `<div class="syhero"><span class="syd">${MI.phone}</span><i></i><span class="syc">${MI.cloud}</span><i></i><span class="syd">${MI.laptop}</span></div><div class="sytitle"><b>${title}</b><p>${sub}</p></div>`;
 function syncSheet() {
   const s = syncState();
-  if (!s.on || !s.signedInOnce) return sheet(`<div class="menubody">${syncHero('Le tue riunioni, su ogni dispositivo', 'Conservate in una cartella nascosta del tuo Google Drive che vede solo questa app. Gratis, usa il tuo spazio Drive.')}
+  if (!s.on || !s.signedInOnce) return sheet(`<div class="menubody">${syncHero('Le tue riunioni, su ogni dispositivo', 'Salvate nel tuo OneDrive, nella cartella App › Notaio. Gratis.')}
     <div class="mgroup syinfo">${[['doc', 'Riunioni, to-do, documenti e foto'], ['wave', 'Voci salvate'], ['mute', 'Audio, scaricato sugli altri dispositivi quando lo tocchi']].map(([k, t]) => `<div class="mrow"><span class="mic2">${MI[k]}</span><span class="mtx"><b>${t}</b></span></div>`).join('')}</div>
-    ${s.builtInClientId ? '' : `<p class="small dim">Google client ID (dai passaggi di configurazione)</p><input id="syncid" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="….apps.googleusercontent.com" value="${esc(s.clientId)}">`}
-    <button class="vme blue" data-act="syncstart">${MI.cloud}Accedi con Google e attiva la sincronizzazione</button>
-    <p class="small dim mnote">Google potrebbe dire che l'app non è verificata, perché è un'app privata tua. Tocca Continua.</p>
+    ${s.builtInClientId ? '' : `<p class="small dim">Codice app Microsoft</p><input id="syncid" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" value="${esc(s.clientId)}">`}
+    <button class="vme blue" data-act="syncstart">${MI.cloud}Accedi con Microsoft</button>
+    <p class="small dim mnote">Microsoft chiede il permesso. Tocca Accetta.</p>
     ${s.error ? `<p class="small">${esc(s.error)}</p>` : ''}
     <button class="sylink" data-act="closesheet">Non ora</button></div>`);
   const n = (S.list || []).length;
-  sheet(`<div class="menubody">${syncHero(s.running ? 'Sincronizzo…' : s.error ? 'Sincronizzazione da controllare' : 'Le tue riunioni, su ogni dispositivo', s.error ? esc(s.error) : 'Sincronizzate tramite una cartella nascosta del tuo Google Drive. Gratis.')}
+  sheet(`<div class="menubody">${syncHero(s.running ? 'Sincronizzo…' : s.error ? 'Sincronizzazione da controllare' : 'Le tue riunioni, su ogni dispositivo', s.error ? esc(s.error) : 'Salvate nel tuo OneDrive, cartella App › Notaio.')}
     <div class="systats"><span><b>${n}</b><small>${n === 1 ? 'riunione' : 'riunioni'}</small></span><span><b id="syncprog">${s.running ? '…' : s.last ? ago(s.last).replace(' fa', '') : '–'}</b><small>${s.last && !s.running ? 'dall\'ultima' : 'ultima sincr.'}</small></span><span><b>${s.audio ? 'Tutto' : 'Su richiesta'}</b><small>download audio</small></span></div>
     <div class="mgroup"><label class="mrow"><span class="mic2 gpu">${MI.wave}</span><span class="mtx"><b>Scarica tutto l'audio</b><small>${s.audio ? 'Ogni registrazione arriva su questo dispositivo' : 'No: scaricalo per singola riunione, risparmia spazio'}</small></span><input type="checkbox" class="mtog" data-syncaudio="1" ${s.audio ? 'checked' : ''}></label></div>
-    <button class="vme" data-act="syncnow">${MI.redo}${s.signedIn ? 'Sincronizza ora' : 'Accedi a Google e sincronizza'}</button>
-    <p class="small dim mnote">Sincronizza all'apertura, poco dopo ogni modifica e quando tocchi Sincronizza ora, mai durante la registrazione. Se una riunione cambia su due dispositivi, vince la modifica più recente. Eliminare una riunione la elimina ovunque. Le registrazioni vanno sempre su Drive; gli altri dispositivi le prendono con Scarica audio.</p>
+    <button class="vme" data-act="syncnow">${MI.redo}${s.signedIn ? 'Sincronizza ora' : 'Accedi a Microsoft'}</button>
+    <p class="small dim mnote">Sincronizza all'apertura, poco dopo ogni modifica e quando tocchi Sincronizza ora, mai durante la registrazione. Se una riunione cambia su due dispositivi, vince la modifica più recente. Eliminare una riunione la elimina ovunque. Le registrazioni vanno sempre su OneDrive; gli altri dispositivi le prendono con Scarica audio.</p>
     <button class="sylink" data-act="syncoff">Disattiva la sincronizzazione su questo dispositivo</button></div>`);
 }
 
@@ -812,8 +812,8 @@ function tabRecord() {
       <button class="ghost wide" data-act="audiofile">Usa invece un file audio esistente</button>
       <button class="ghost wide" data-act="sample">Prova con un esempio di 11 secondi</button>`;
   }
-  if (m.textOnly) return `<div class="card"><b>${m._audioMissing ? 'Audio sull\'altro dispositivo' : 'Solo trascrizione'}</b><p class="dim small">${m._audioMissing ? `Questa riunione di ${fmtTime(m.duration)} è arrivata da Google Drive senza audio. Trascrizione, persone, to-do e documenti ci sono tutti.` : `L'audio di questa riunione di ${fmtTime(m.duration)} è stato eliminato per risparmiare spazio. Trascrizione, persone, to-do e documenti restano.`}</p>${snapsHtml(m)}
-      ${m._audioMissing ? `<button class="wide" data-act="syncaudio1">Scarica l'audio da Google Drive</button>` : ''}
+  if (m.textOnly) return `<div class="card"><b>${m._audioMissing ? 'Audio sull\'altro dispositivo' : 'Solo trascrizione'}</b><p class="dim small">${m._audioMissing ? `Questa riunione di ${fmtTime(m.duration)} è arrivata da OneDrive senza audio. Trascrizione, persone, to-do e documenti ci sono tutti.` : `L'audio di questa riunione di ${fmtTime(m.duration)} è stato eliminato per risparmiare spazio. Trascrizione, persone, to-do e documenti restano.`}</p>${snapsHtml(m)}
+      ${m._audioMissing ? `<button class="wide" data-act="syncaudio1">Scarica l'audio da OneDrive</button>` : ''}
       <button class="primary wide" data-act="tab" data-tab="transcript">Apri la trascrizione</button></div>
     <button class="wide" data-act="addphotos">Aggiungi foto o screenshot di documenti</button>
     ${!deck ? `<button class="wide" data-act="deck">Carica un documento (PDF / PPTX)</button>` : ''}`;
@@ -1479,29 +1479,29 @@ const actions = {
       <button class="wide danger" data-act="slim2">Elimina l'audio</button>
       <button class="wide" data-act="closesheet">Annulla</button>`);
   },
-  // ---- Google Drive sync ----
+  // ---- OneDrive sync ----
   syncsheet() { syncSheet(); },
   async syncstart() {
     const inp = $('#syncid');
-    if (inp) { const v = inp.value.trim(); if (!/\.apps\.googleusercontent\.com$/.test(v)) return toast('Non sembra un Google client ID. Finisce con .apps.googleusercontent.com', 4000); setSync({ clientId: v }); }
+    if (inp) { const v = inp.value.trim(); if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)) return toast('Codice non valido. Ha questa forma: 1234abcd-…', 4000); setSync({ clientId: v }); }
     if (S.rec || S.job) return toast('Aspetta che finisca la registrazione o l\'elaborazione');
     setSync({ on: true }); signIn();
   },
   async syncnow() {
     if (!syncState().signedIn) { if (S.rec || S.job) return toast('Aspetta che finisca la registrazione o l\'elaborazione'); const st = syncState(); return signIn({ silent: st.signedInOnce && !st.error }); }
     try {
-      const r = await syncNow({ progress: (p) => { const e = $('#syncprog'); if (e) e.textContent = `Syncing… ${Math.round(p * 100)}%`; } });
+      const r = await syncNow({ progress: (p) => { const e = $('#syncprog'); if (e) e.textContent = `${Math.round(p * 100)}%`; } });
       if (r) toast(r.up + r.down + r.deleted ? `Sincronizzato: ${r.up} inviati, ${r.down} ricevuti${r.deleted ? `, ${r.deleted} eliminati` : ''}` : 'Tutto aggiornato', 2500);
     } catch (e) { console.error(e); if (!(e instanceof NeedSignInError)) toast('Sincronizzazione non riuscita: ' + e.message, 5000); }
     if (!$('#sheet').hidden && $('#syncprog')) syncSheet();
   },
   syncaudio(el) { const on = el.type === 'checkbox' ? el.checked : el.value === '1'; setSync({ audio: on }); if (on && syncState().signedIn) actions.syncnow(); else syncSheet(); },
-  syncoff() { if (!confirm('Smettere di sincronizzare su questo dispositivo? Le riunioni restano qui e su Google Drive.')) return; setSync({ on: false }); syncSheet(); },
+  syncoff() { if (!confirm('Smettere di sincronizzare su questo dispositivo? Le riunioni restano qui e su OneDrive.')) return; setSync({ on: false }); syncSheet(); },
   async syncaudio1() {
-    if (!syncState().on) return toast('Prima attiva la sincronizzazione con Google Drive (Menu > Impostazioni)');
+    if (!syncState().on) return toast('Prima accendi OneDrive (Menu > Impostazioni)');
     if (!syncState().signedIn) return signIn();
     toast('Scarico l\'audio…', 60000);
-    try { const ok = await fetchAudio(S.m.id); toast(ok ? 'Audio scaricato' : 'L\'audio non è ancora su Google Drive. Apri l\'app sul dispositivo che l\'ha registrato e sincronizza', 5000); }
+    try { const ok = await fetchAudio(S.m.id); toast(ok ? 'Audio scaricato' : 'L\'audio non è ancora su OneDrive. Apri l\'app sul dispositivo che l\'ha registrato e sincronizza', 5000); }
     catch (e) { console.error(e); toast('Non sono riuscito a scaricare l\'audio: ' + e.message, 5000); }
   },
   async slim2() {
