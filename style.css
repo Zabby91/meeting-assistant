@@ -830,3 +830,14 @@ button.link { padding: 8px 12px; border-radius: 12px; }
 .page:not(:has(.top .tsearch)) .tsearch { position: sticky; top: 0; z-index: 5; box-shadow: 0 0 0 6px var(--bg); }
 mark.tq { background: #FFE27A; color: #1D1F24; border-radius: 3px; padding: 0 1px; }
 mark.tq.cur { background: #FFB020; box-shadow: 0 0 0 2px #FFB020; }
+/* who's speaking, while recording */
+.livespk { margin-top: 0; }
+.livespk .lsh { margin: 0 0 10px; }
+.lchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.lchips button { padding: 9px 15px; border-radius: 20px; background: var(--panel); font-size: 14px; font-weight: 600; margin: 0; max-width: 100%; overflow-wrap: anywhere; }
+.lchips button.on, .card .lchips button.on.on { background: var(--acc); color: #fff; }
+.lchips button.add, .card .lchips button.add.add { background: transparent; border: 1.5px dashed var(--line, #c9cfdb); font-weight: 500; }
+.lchips button.off, .card .lchips button.off.off { background: transparent; font-weight: 500; opacity: .7; }
+.langlist { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.langlist button { display: flex; justify-content: space-between; align-items: center; text-align: left; margin: 0; }
+.langlist button small { font-weight: 500; opacity: .75; }
