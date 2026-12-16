@@ -25,6 +25,7 @@ const MODELS = [
   ['onnx-community/whisper-small', 'Accurate (small, ~250 MB, slow)'],
 ];
 const LANGS = [['auto', 'Auto-detect'], ['english', 'English'], ['italian', 'Italiano'], ['french', 'Français'], ['german', 'Deutsch'], ['spanish', 'Español']];
+const langName = (k) => (LANGS.find((x) => x[0] === k) || LANGS[0])[1];
 const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const ANDROID = /Android/i.test(navigator.userAgent);
 // Android Chrome offers its own install prompt: keep it for the Install button on Home.
@@ -692,7 +693,8 @@ function tabRecord() {
       <div class="meter"><i id="meter"></i></div>
       <div class="livesheet">
         <div id="recwarn"></div>
-        ${deck ? `<div class="card" style="margin-top:0"><p class="small dim center" style="margin-top:0">Slide on screen (optional)</p>
+        <div class="card livespk" id="livespk">${liveSpkHtml(m)}</div>
+        ${deck ? `<div class="card"><p class="small dim center" style="margin-top:0">Slide on screen (optional)</p>
           <div class="stepper"><button data-act="slide-" aria-label="Previous slide">−</button><button class="curpg" id="cur" data-act="recpick" aria-label="Choose the slide">${curPageHtml()}</button><button data-act="slide+" aria-label="Next slide">+</button></div></div>` : ''}
         <h2 style="margin-top:4px">Slides snapped</h2>
         <div id="snaps">${snapsHtml(m) || '<p class="small dim">None yet. Tap Snap slide when a new slide is on screen.</p>'}</div>
@@ -1060,6 +1062,71 @@ function restoreSpeakers(m) {
   }
   m.speakers = names; delete m.keepSpk; delete m.keepNames; delete m.spkVecs;
 }
+// Names the user tapped while recording ("who's speaking now"). Each line gets the name tapped over most of it,
+// and each tapped name takes over the detected speaker it overlaps most, so lines before the first tap get named too.
+// Lines the user fixed by hand are left alone. People tap a moment after someone starts talking, so taps count from a bit earlier.
+const LIVE_LAG = 1.5;
+function applyLiveSpeakers(m) {
+  const L = (m.live || []).slice().sort((a, b) => a.t - b.t), segs = m.segments || [];
+  if (!L.some((x) => x.name) || !segs.length) return 0;
+  const norm = (n) => String(n).trim().toLowerCase();
+  const tag = new Map(), shown = {};
+  for (const s of segs) {
+    if (s.spkManual) continue;
+    const d = {}; let best = null, bd = 0;
+    for (let i = 0; i < L.length; i++) {
+      if (!L[i].name) continue;
+      const a = Math.max(0, L[i].t - LIVE_LAG), b = i + 1 < L.length ? Math.max(0, L[i + 1].t - LIVE_LAG) : Infinity;
+      const o = Math.min(b, s.end) - Math.max(a, s.start); if (o <= 0) continue;
+      const k = norm(L[i].name); shown[k] = shown[k] || L[i].name;
+      d[k] = (d[k] || 0) + o; if (d[k] > bd) { bd = d[k]; best = k; }
+    }
+    if (best && bd >= 0.5 * Math.max(0.1, s.end - s.start)) tag.set(s, best);
+  }
+  if (!tag.size) return 0;
+  m.speakers = m.speakers || {};
+  const idOf = {}, named = new Set();
+  for (const [k, v] of Object.entries(m.speakers)) if (v && !/^Speaker \d+$/.test(v)) { if (idOf[norm(v)] === undefined) idOf[norm(v)] = +k; named.add(+k); }
+  // tapped time per (name, detected speaker), and per detected speaker
+  const votes = {}, per = {};
+  for (const [s, n] of tag) { const d = s.end - s.start; (votes[n] = votes[n] || {})[s.spk] = (votes[n][s.spk] || 0) + d; (per[s.spk] = per[s.spk] || {})[n] = (per[s.spk][n] || 0) + d; }
+  const pairs = [];
+  for (const n in votes) if (idOf[n] === undefined) for (const k in votes[n]) pairs.push({ n, k: +k, v: votes[n][k] });
+  pairs.sort((a, b) => b.v - a.v);
+  for (const p of pairs) {
+    if (idOf[p.n] !== undefined || named.has(p.k)) continue;
+    const top = Object.keys(per[p.k]).sort((a, b) => per[p.k][b] - per[p.k][a])[0];
+    if (top !== p.n) continue; // only take over a detected speaker where this person did most of the talking
+    idOf[p.n] = p.k; named.add(p.k);
+  }
+  let next = Math.max(-1, ...segs.map((s) => s.spk), ...Object.keys(m.speakers).map(Number)) + 1;
+  for (const n in votes) if (idOf[n] === undefined) idOf[n] = next++;
+  for (const n in votes) m.speakers[idOf[n]] = shown[n];
+  for (const [s, n] of tag) { s.spk = idOf[n]; s.spkLive = true; }
+  return Object.keys(votes).length;
+}
+function liveNames(m) {
+  const me = (S.voices || []).find((v) => v.me), out = [], seen = new Set();
+  for (const n of [me ? me.name : 'Me', ...(m.attendees || []).map((a) => a.name), ...(m.live || []).map((x) => x.name)]) {
+    if (!n || seen.has(n.toLowerCase())) continue; seen.add(n.toLowerCase()); out.push(n);
+  }
+  return out;
+}
+function liveSpkHtml(m) {
+  const cur = (m.live || []).at(-1)?.name || null;
+  return `<p class="small dim lsh">Who's speaking? Tap a name when that person starts talking. Optional: it names the speakers in the transcript.</p>
+    <div class="lchips">${liveNames(m).map((n) => `<button class="${cur === n ? 'on' : ''}" data-act="livespk" data-name="${esc(n)}">${esc(n)}</button>`).join('')}<button class="add" data-act="livespkadd">+ Someone else</button>${cur ? '<button class="off" data-act="livespk" data-name="">Not sure</button>' : ''}</div>`;
+}
+async function liveTap(name, t) {
+  const m = S.m; if (!m) return;
+  m.live = m.live || [];
+  const last = m.live.at(-1);
+  if (last && t - last.t < 1) last.name = name; else if (!last || last.name !== name) m.live.push({ t, name });
+  await save();
+  const c = $('#livespk'); if (c) c.innerHTML = liveSpkHtml(m);
+  if (navigator.vibrate) navigator.vibrate(15);
+}
+
 // The user said who would be in the meeting: that tells us how many voices to look for (them plus the user).
 // It never names anyone: only the user's own voice is named automatically, everyone else is picked by hand.
 async function expectedSpeakers(m) {
@@ -1078,12 +1145,13 @@ async function processMeeting() {
   const vis = () => { if (document.visibilityState === 'visible' && S.job) wake.on(); };
   document.addEventListener('visibilitychange', vis);
   try {
-    const ok = await transcribeMeeting(m, settings, upd, () => job.stop);
+    const ok = await transcribeMeeting(m, m.language ? { ...settings, language: m.language } : settings, upd, () => job.stop);
     if (ok) {
       upd({ phase: 'speakers', pct: 0 });
       await detectSpeakers(m, { count: m.keepSpk ? 0 : m.speakerCount || (await expectedSpeakers(m)), neural: settings.neural }, upd);
       restoreSpeakers(m);
       const recognised = await recognise(m, upd);
+      applyLiveSpeakers(m);
       if (recognised) {
         try { const vs = (await db.listVoices()).filter((v) => !v.me).map((v) => v.name); fx.hello([...new Set(Object.values(m.speakers || {}))].filter((n) => vs.includes(n))); } catch {}
       }
@@ -1124,6 +1192,7 @@ async function redoSpeakers(count) {
   const n = await detectSpeakers(m, { count, neural: settings.neural });
   for (let i = 0; i < n; i++) if (keepNames[i] && !/^Speaker \d+$/.test(keepNames[i])) m.speakers[i] = keepNames[i];
   await recognise(m, (st) => { if (st.phase === 'voicemodel') toast(`Downloading voice model… ${Math.round(st.pct * 100)}%`, 60000); });
+  applyLiveSpeakers(m);
   await save(); toast(`${n} speaker${n > 1 ? 's' : ''} found`); render();
 }
 
@@ -1406,7 +1475,7 @@ const actions = {
       <div class="pstats"><span><b>${dur ? fmtTime(dur) : '–'}</b><small>${dur ? 'length' : 'not recorded'}</small></span><span><b>${nSp}</b><small>speaker${nSp === 1 ? '' : 's'}</small></span><span><b>${nT}</b><small>task${nT === 1 ? '' : 's'}</small></span></div>
       ${can ? `<div class="phl">WRONG NUMBER OF SPEAKERS?</div><div class="pchips">${[0, 1, 2, 3, 4, 5, 6].map((n) => `<button class="${cur === n ? 'on' : ''}" data-act="spkcount" data-n="${n}">${n || 'Auto'}</button>`).join('')}</div>` : ''}</div>
       <div class="plist">
-      ${can ? pAct('retranscribe', 'redo', 'Transcribe again', 'Uses your current settings') : ''}
+      ${m.samples && !m.textOnly && !S.rec ? pAct('retranscribe', 'redo', has ? 'Change language, transcribe again' : 'Transcribe', `Now: ${esc(langName(m.language || settings.language))}`) : ''}
       ${has ? pAct('copytranscript', 'copy', 'Copy transcript', 'Paste it into Claude or your notes') : ''}
       ${m.samples && !m.textOnly ? pAct('hear', 'ear', 'Check audio', 'Play 20 s as the app hears it') : ''}
       ${has && m.samples && !m.textOnly ? pAct('slim', 'mute', 'Remove audio, keep text', 'Frees space. Playback stops working') : ''}
@@ -1428,7 +1497,17 @@ const actions = {
     await a.play();
   },
   spkcount(el) { redoSpeakers(+el.dataset.n); },
-  async retranscribe() { if (!confirm('Discard the current transcript and transcribe again?')) return; closeSheet(); const m = S.m; m.segments = []; m.transcribedSamples = 0; m.speakers = {}; delete m.transcriptSource; delete m.approxTimes; await save(); S.tab = 'record'; processMeeting(); },
+  retranscribe() {
+    const m = S.m, cur = m.language || settings.language;
+    if (S.job) return toast('Wait for processing to finish first');
+    sheet(`<h2>Which language is this meeting in?</h2><p class="small dim">The app transcribes it again in the language you pick. The current transcript is replaced; speaker names you picked while recording are kept.</p>
+      <div class="langlist">${LANGS.map(([k, l]) => `<button class="${k === cur ? 'primary' : ''}" data-act="retranscribe2" data-lang="${k}"><span>${l}</span>${k === cur ? '<small>Now</small>' : ''}</button>`).join('')}</div>`);
+  },
+  async retranscribe2(el) {
+    const m = S.m, lang = el.dataset.lang;
+    if ((m.segments || []).length && !confirm(`Transcribe again in ${langName(lang)}? The current transcript will be replaced.`)) return;
+    if (S.job) return toast('Wait for processing to finish first');
+    m.language = lang; closeSheet(); m.segments = []; m.transcribedSamples = 0; m.speakers = {}; delete m.transcriptSource; delete m.approxTimes; await save(); S.tab = 'record'; processMeeting(); },
   async copytranscript() { await copy((S.m.segments || []).map((s) => `[${fmtTime(s.start)}] ${spkName(S.m, s.spk)}: ${s.text}`).join('\n')); closeSheet(); },
   async delete() { if (!confirm('Delete this meeting, its recording and its tasks?')) return; if (S.job && S.job.id === S.m.id) S.job.stop = true; closeSheet(); unloadAudio(); await db.deleteMeeting(S.m.id); S.m = null; S.view = 'home'; render(); },
 
@@ -1653,6 +1732,24 @@ const actions = {
   },
   addphotos() { $('#file-photos').click(); },
   prephotos() { $('#file-photos').click(); },
+  livespk(el) { if (S.rec) liveTap(el.dataset.name || null, S.rec.seconds); },
+  livespkadd() {
+    if (!S.rec) return;
+    S.liveT = S.rec.seconds; // the person started talking now, not when the name is typed
+    const have = new Set(liveNames(S.m).map((n) => n.toLowerCase()));
+    const vs = (S.voices || []).filter((v) => !v.me && !have.has(v.name.toLowerCase()));
+    sheet(`<h2>Who's speaking?</h2>${vs.length ? `<div class="lchips">${vs.map((v) => `<button data-act="livespkadd2" data-name="${esc(v.name)}">${esc(v.name)}</button>`).join('')}</div>` : ''}
+      <div class="row" style="margin-top:12px"><input type="text" id="livename" placeholder="Name" autocomplete="off"><button class="primary" data-act="livespkadd2">Add</button></div>`);
+    setTimeout(() => $('#livename')?.focus(), 50);
+  },
+  async livespkadd2(el) {
+    const m = S.m, name = (el.dataset.name || $('#livename')?.value || '').trim(); if (!name) return;
+    m.attendees = m.attendees || [];
+    const v = (S.voices || []).find((x) => x.name.toLowerCase() === name.toLowerCase());
+    if (!m.attendees.some((a) => a.name.toLowerCase() === name.toLowerCase()) && !(v && v.me)) m.attendees.push(v ? { name: v.name, voiceId: v.id } : { name });
+    closeSheet();
+    await liveTap(v ? v.name : name, S.rec ? S.liveT ?? S.rec.seconds : 0);
+  },
   async attvoice(el) {
     const m = S.m, v = (S.voices || []).find((x) => x.id === el.dataset.id); if (!v) return;
     m.attendees = m.attendees || [];
@@ -1769,7 +1866,7 @@ document.addEventListener('click', (e) => {
   if (Date.now() - swipe.justSwiped < 400) return; // the tap that ends a swipe is not a tap
   const fn = actions[el.dataset.act]; if (!fn) return;
   // start the keep-awake helper inside the tap for anything that leads to recording or transcribing
-  if (['rec', 'process', 'audiofile', 'sample', 'retranscribe', 'stop', 'spkcount', 'spkremember', 'voicerec', 'voicecheck'].includes(el.dataset.act)) wake.arm();
+  if (['rec', 'process', 'audiofile', 'sample', 'retranscribe2', 'stop', 'spkcount', 'spkremember', 'voicerec', 'voicecheck'].includes(el.dataset.act)) wake.arm();
   if (el.tagName !== 'INPUT') e.preventDefault();
   Promise.resolve(fn(el)).catch((err) => { console.error(err); toast('Error: ' + err.message, 4000); });
 });
