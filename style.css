@@ -816,3 +816,28 @@ button.link { padding: 8px 12px; border-radius: 12px; }
   #sheet-body .vcard .vbtns button { font-size: 12px; gap: 3px; }
   .bhead h1 { font-size: 27px; }
 }
+
+/* transcript search */
+.tsearch { display: flex; align-items: center; gap: 2px; margin: 10px 0 0; padding: 0 4px 0 12px; min-height: 46px; background: var(--panel); border-radius: 14px; }
+.tsearch .tsi { color: var(--faint); display: flex; } .tsearch .tsi svg.i { width: 19px; height: 19px; }
+.tsearch input { flex: 1; min-width: 0; border: 0; background: none; padding: 11px 8px; font-size: 16px; outline: none; -webkit-appearance: none; appearance: none; }
+.tsearch input::-webkit-search-cancel-button { display: none; }
+.tsearch .tqn { font-size: 12.5px; font-weight: 600; color: var(--dim); white-space: nowrap; font-variant-numeric: tabular-nums; padding: 0 4px; }
+.tsearch .tqn.none { color: var(--faint); }
+.tsearch .tqb { display: none; background: none; padding: 0; width: 36px; height: 36px; border-radius: 10px; align-items: center; justify-content: center; color: var(--txt); flex: 0 0 auto; }
+.tsearch .tqb svg.i { width: 20px; height: 20px; } .tsearch .tqx { color: var(--faint); font-size: 15px; }
+.tsearch.on .tqb { display: inline-flex; }
+.page:not(:has(.top .tsearch)) .tsearch { position: sticky; top: 0; z-index: 5; box-shadow: 0 0 0 6px var(--bg); }
+mark.tq { background: #FFE27A; color: #1D1F24; border-radius: 3px; padding: 0 1px; }
+mark.tq.cur { background: #FFB020; box-shadow: 0 0 0 2px #FFB020; }
+/* who's speaking, while recording */
+.livespk { margin-top: 0; }
+.livespk .lsh { margin: 0 0 10px; }
+.lchips { display: flex; flex-wrap: wrap; gap: 8px; }
+.lchips button { padding: 9px 15px; border-radius: 20px; background: var(--panel); font-size: 14px; font-weight: 600; margin: 0; max-width: 100%; overflow-wrap: anywhere; }
+.lchips button.on, .card .lchips button.on.on { background: var(--acc); color: #fff; }
+.lchips button.add, .card .lchips button.add.add { background: transparent; border: 1.5px dashed var(--line, #c9cfdb); font-weight: 500; }
+.lchips button.off, .card .lchips button.off.off { background: transparent; font-weight: 500; opacity: .7; }
+.langlist { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.langlist button { display: flex; justify-content: space-between; align-items: center; text-align: left; margin: 0; }
+.langlist button small { font-weight: 500; opacity: .75; }
